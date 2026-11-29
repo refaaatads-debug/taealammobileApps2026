@@ -121,6 +121,15 @@ export function retryDelaySeconds(attemptCount: number): number {
   return RETRY_DELAYS_SECONDS[Math.min(index, RETRY_DELAYS_SECONDS.length - 1)];
 }
 
+const STARTUP_INSPECTION_RETRY_BASE_MS = 5_000;
+const STARTUP_INSPECTION_RETRY_MAX_MS = 60_000;
+
+// Backoff for the worker's first outbox inspection: 5s, 10s, 20s, ... capped at 60s.
+export function startupInspectionRetryDelayMs(attempt: number): number {
+  const exponent = Math.max(0, Math.floor(attempt) - 1);
+  return Math.min(STARTUP_INSPECTION_RETRY_BASE_MS * 2 ** exponent, STARTUP_INSPECTION_RETRY_MAX_MS);
+}
+
 export function isCallEventCurrent(
   eventType: CallPushEventType,
   status: string,
@@ -750,16 +759,28 @@ async function pollPushOutbox(): Promise<void> {
 
 export async function startPushOutboxWorker(): Promise<void> {
   if (workerStarted) return;
-  try {
-    if (!await hasOutboxTable()) {
-      logger.info({ reason: "outbox_table_missing" }, "Persistent push worker is disabled");
-      return;
+  // The first inspection fails when the database is still coming up (deploy
+  // bounce, VPS reboot). Retry with backoff instead of giving up: before this,
+  // one failed check left a "running" process that never polled, and queued
+  // pushes stopped silently until the service was restarted by hand
+  // (2026-11-28: pushes stalled ~11 hours after a DB container restart).
+  // The API caller uses `void`, so this loop never blocks HTTP startup.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      if (!await hasOutboxTable()) {
+        logger.info({ reason: "outbox_table_missing" }, "Persistent push worker is disabled");
+        return;
+      }
+      break;
+    } catch (error) {
+      const retryInMs = startupInspectionRetryDelayMs(attempt);
+      logger.warn({
+        errorName: error instanceof Error ? error.name : "unknown",
+        attempt,
+        retryInMs,
+      }, "Persistent push worker could not inspect its outbox; retrying");
+      await new Promise((resolve) => setTimeout(resolve, retryInMs));
     }
-  } catch (error) {
-    logger.warn({
-      errorName: error instanceof Error ? error.name : "unknown",
-    }, "Persistent push worker could not inspect its outbox");
-    return;
   }
 
   workerStarted = true;

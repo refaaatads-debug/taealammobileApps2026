@@ -11,3 +11,10 @@ Switch on (needs approval, each step):
 Roll back: `systemctl disable --now ajyal-push-worker`, remove `PUSH_OUTBOX_WORKER`, restart the API. Behavior returns to today's.
 
 Expected cost: no money. RAM about 100-150 MB (estimate, not measured), capped at 256 MB by the unit.
+
+## Startup resilience (2026-11-29)
+
+Two layers, after the worker idled ~11 hours when its first DB check failed during a redeploy:
+
+1. Code: `startPushOutboxWorker()` now retries the initial outbox inspection with backoff (5s doubling to 60s) instead of giving up, so a worker that starts before the database recovers on its own. No restart needed.
+2. Optional unit hardening: `ajyal-push-worker.wait-for-db.conf` is a drop-in that makes systemd wait for the database and pooler before starting the worker, same as the one already on `ajyal-api.service`. Install steps are in the file's comments. Not installed by default.
