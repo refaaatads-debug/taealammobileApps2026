@@ -6,6 +6,7 @@ import {
   sendLegacyPlatformNotification,
   isCallEventCurrent,
   retryDelaySeconds,
+  startupInspectionRetryDelayMs,
 } from "../pushOutbox.ts";
 
 test("incoming-call outbox events are ignored after timeout or status change", () => {
@@ -27,6 +28,15 @@ test("outbox retries use bounded exponential-like delays", () => {
   assert.equal(retryDelaySeconds(2), 5);
   assert.equal(retryDelaySeconds(8), 600);
   assert.equal(retryDelaySeconds(20), 600);
+});
+
+test("startup inspection retries use capped exponential backoff", () => {
+  assert.equal(startupInspectionRetryDelayMs(1), 5_000);
+  assert.equal(startupInspectionRetryDelayMs(2), 10_000);
+  assert.equal(startupInspectionRetryDelayMs(3), 20_000);
+  assert.equal(startupInspectionRetryDelayMs(4), 40_000);
+  assert.equal(startupInspectionRetryDelayMs(5), 60_000);
+  assert.equal(startupInspectionRetryDelayMs(20), 60_000);
 });
 
 test("outbox dispatch routes one chat event through its stable message identity", async () => {
