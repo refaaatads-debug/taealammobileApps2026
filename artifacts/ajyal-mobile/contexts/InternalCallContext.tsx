@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { recordPushDebug } from '@/lib/pushDebug';
 import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer } from 'expo-audio';
-import * as ImagePicker from 'expo-image-picker';
 import * as Speech from 'expo-speech';
 import * as ExpoLinking from 'expo-linking';
 import * as TaskManager from 'expo-task-manager';
@@ -10,7 +10,7 @@ import type * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
-import { useInternalCallWebRTC } from '@/hooks/useInternalCallWebRTC';
+import { useInternalCallAgora } from '@/hooks/useInternalCallAgora';
 
 import { supabase } from '@/lib/supabase';
 import { useColors } from '@/hooks/useColors';
@@ -229,7 +229,7 @@ function parseCallPayload(data: Record<string, unknown>): IncomingCall | null {
     callerName,
     callerRole: asString(payload.callerRole),
     roomId: rawRoomId?.startsWith('call:') ? undefined : rawRoomId,
-    transportProvider: payload.transportProvider === 'agora' ? 'agora' : 'webrtc',
+    transportProvider: 'agora',
     callerAgoraCapable: typeof payload.callerAgoraCapable === 'boolean'
       ? payload.callerAgoraCapable
       : undefined,
@@ -248,7 +248,7 @@ function isAcceptedPayload(data: Record<string, unknown>): boolean {
 function remoteCallStatus(row: RemoteCallRow): CallStatus | null {
   const status = asString(row.status)?.toLowerCase();
   if (!status || status === 'ringing') return 'ringing';
-  // connecting means the callee accepted. Both sides must start WebRTC now;
+  // connecting means the callee accepted. Both sides can now join Agora;
   // treating it as active also prevents losing the initial offer.
   if (status === 'connecting' || status === 'connected' || status === 'active') return 'active';
   if (status === 'busy') return 'busy';
@@ -275,7 +275,7 @@ function remoteIncomingCall(row: RemoteCallRow, userId: string): { call: Incomin
       callerName,
       callerRole: asString(row.caller_role) ?? 'معلم',
       roomId: asString(row.booking_id) ?? asString(row.room_id),
-      transportProvider: row.transport_provider === 'agora' ? 'agora' : 'webrtc',
+      transportProvider: 'agora',
       callerAgoraCapable: row.caller_agora_capable === true,
       status,
     },
@@ -444,6 +444,7 @@ async function configureCallNotifications(notifications: NotificationsModule): P
   const permission = currentPermission.granted
     ? currentPermission
     : await notifications.requestPermissionsAsync();
+  recordPushDebug('notification_permission', { granted: permission.granted, status: permission.status });
   console.info('[push] notification_permission', {
     platform: Platform.OS,
     granted: permission.granted,
@@ -462,9 +463,9 @@ async function requestAppPermissions(): Promise<void> {
 
   appPermissionsPromise = (async () => {
     // Ask one permission at a time so native permission dialogs do not overlap.
+    // Sessions are audio + screen share only. Camera and photos are requested
+    // when the user taps a photo feature (smart teacher, assignments, chat).
     await requestRecordingPermissionsAsync().catch(() => undefined);
-    await ImagePicker.requestCameraPermissionsAsync().catch(() => undefined);
-    await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => undefined);
   })().catch(() => undefined);
 
   return appPermissionsPromise;
@@ -480,6 +481,7 @@ async function getDevicePushToken(notifications: NotificationsModule): Promise<s
       projectId: null,
       reason: 'missing_project_id',
     });
+    recordPushDebug('missing_project_id');
   }
   try {
     const tokenResponse = await notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
@@ -490,6 +492,11 @@ async function getDevicePushToken(notifications: NotificationsModule): Promise<s
     });
     return tokenResponse.data;
   } catch (error) {
+    recordPushDebug('expo_token_failed', {
+      projectId: projectId ?? null,
+      errorName: error instanceof Error ? error.name : 'unknown',
+      errorMessage: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200),
+    });
     console.warn('[push] expo_token_failed', {
       platform: Platform.OS,
       projectId: projectId ?? null,
@@ -510,6 +517,8 @@ async function registerDevicePushToken(
   const platform = Platform.OS === 'ios' ? 'ios' : 'android';
   const configuredVoipEnvironment = Constants.expoConfig?.extra?.apnsVoipEnvironment;
   try {
+    // The authenticated API owns push-token registration. Avoid an
+    // undocumented RPC request that can delay or block this required call.
     await registerPushTokenOnServer({
       token: resolvedToken,
       platform,
@@ -520,12 +529,18 @@ async function registerDevicePushToken(
           }
         : {}),
     });
+    recordPushDebug('token_registration_succeeded', { platform });
     console.info('[push] token_registration_succeeded', {
       platform,
       token_exists: true,
       registration: 'success',
     });
   } catch (error) {
+    recordPushDebug('token_registration_failed', {
+      platform,
+      errorName: error instanceof Error ? error.name : 'unknown',
+      errorMessage: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200),
+    });
     console.warn('[push] token_registration_failed', {
       platform,
       token_exists: true,
@@ -629,11 +644,10 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     appNotificationPlayer.volume = 1;
     appNotificationPlayer.play();
   }, [appNotificationPlayer]);
-  const callAudio = useInternalCallWebRTC({
+  const callAudio = useInternalCallAgora({
     call,
     userId: user?.id,
     enabled: Boolean(isAuthenticated && call?.status === 'active'),
-    transportProvider: call?.transportProvider ?? 'webrtc',
   });
 
   useEffect(() => {
@@ -712,6 +726,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
   const registerCurrentPushTokens = useCallback(async (
     notifications: NotificationsModule,
     expoToken: string,
+    forceRegistration = false,
   ): Promise<void> => {
     const register = async () => {
       const voipToken = Platform.OS === 'ios' ? currentVoipToken.current : null;
@@ -719,6 +734,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
         registeredPushUserId.current === user?.id
         && registeredPushToken.current === expoToken
         && registeredVoipToken.current === voipToken
+        && !forceRegistration
       ) return;
       const registeredToken = await registerDevicePushToken(
         notifications,
@@ -741,22 +757,12 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
   }, [user?.id]);
 
   const respondToCall = useCallback(async (currentCall: IncomingCall, accepted: boolean): Promise<InternalCallProvider> => {
-    let callerAgoraCapable = currentCall.callerAgoraCapable;
-    let transportProvider = currentCall.transportProvider ?? 'webrtc';
+    let transportProvider: InternalCallProvider = 'agora';
     if (supabase && !currentCall.id.startsWith('test-')) {
-      if (accepted && callerAgoraCapable === undefined) {
-        const { data: callRow, error: lookupError } = await supabase
-          .from('internal_calls')
-          .select('transport_provider,caller_agora_capable')
-          .eq('id', currentCall.id)
-          .maybeSingle();
-        if (lookupError || !callRow) throw new Error(lookupError?.message ?? 'تعذر قراءة إعدادات المكالمة.');
-        callerAgoraCapable = callRow.caller_agora_capable === true;
-        transportProvider = callRow.transport_provider === 'agora' ? 'agora' : 'webrtc';
-      }
-      const requestedProvider = accepted
-        ? chooseInternalCallProvider({ transportProvider, callerAgoraCapable })
-        : 'webrtc';
+      const requestedProvider = chooseInternalCallProvider({
+        transportProvider,
+        callerAgoraCapable: currentCall.callerAgoraCapable,
+      });
       const { data, error } = await supabase.rpc('respond_internal_call', {
         p_call_id: currentCall.id,
         p_accept: accepted,
@@ -853,7 +859,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     let setupInFlight = false;
     let receivedSubscription: Notifications.Subscription | null = null;
     let responseSubscription: Notifications.Subscription | null = null;
-    const setupNotifications = async () => {
+    const setupNotifications = async (forceTokenRegistration = false) => {
       if (!mounted || setupInFlight) return;
       setupInFlight = true;
       try {
@@ -873,7 +879,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
           currentToken
         ) {
           try {
-            await registerCurrentPushTokens(notifications, currentToken);
+            await registerCurrentPushTokens(notifications, currentToken, forceTokenRegistration);
           } catch {
             // Push registration is retryable and must never block the app.
           }
@@ -912,7 +918,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     void setupNotifications();
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        void setupNotifications();
+        void setupNotifications(true);
       }
     });
 
@@ -1046,12 +1052,18 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       const { data, error } = await supabase.rpc('start_internal_call', {
         p_student_id: recipientId,
         p_booking_id: roomId?.trim() || null,
+        // The server creates every call as 'webrtc' and upgrades it to 'agora'
+        // when the callee accepts and both sides are capable. Sending 'agora'
+        // here is rejected with INVALID_PROVIDER.
         p_transport_provider: 'webrtc',
         p_caller_agora_capable: true,
       });
       if (error) throw new Error(error.message);
       const remote = data && typeof data === 'object' ? data as { call?: { id?: unknown }; id?: unknown; success?: boolean; message?: string } : null;
-      if (remote?.success === false) throw new Error(remote.message ?? 'تعذر بدء المكالمة');
+      if (remote?.success === false) {
+        const code = (remote as { code?: string }).code;
+        throw new Error(remote.message ?? `تعذر بدء المكالمة${code ? ` (${code})` : ''}`);
+      }
       resolvedCallId = asString(remote?.call?.id) ?? asString(remote?.id);
       if (!resolvedCallId) throw new Error('لم تصل هوية المكالمة من المنصة');
     }
@@ -1064,11 +1076,10 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       callerName: user?.email ?? 'أجيال المعرفة',
       callerRole: 'معلم',
       roomId: deliveryRoomId,
-      // The caller must wait for the callee's acceptance before opening
-      // WebRTC; otherwise the initial offer can be sent before the callee
-      // subscribes and the call has no audio.
+      // Wait for acceptance before joining Agora so the callee is subscribed
+      // and ready to receive audio.
       status: 'ringing',
-      transportProvider: 'webrtc',
+      transportProvider: 'agora',
       callerAgoraCapable: true,
     });
     try {
@@ -1176,7 +1187,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       if (action === 'accept') {
         const transportProvider = current.status === 'ringing'
           ? await respondToCall(current, true)
-          : current.transportProvider ?? 'webrtc';
+          : current.transportProvider ?? 'agora';
         setCall({ ...current, status: 'active', transportProvider });
         void dismissCallNotifications(callId);
         return;

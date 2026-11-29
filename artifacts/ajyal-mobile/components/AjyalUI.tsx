@@ -25,13 +25,13 @@ export function Icon({ name, size = 20, color, style }: { name: IconName; size?:
   return <Feather name={name} size={size} color={color ?? colors.foreground} style={style} />;
 }
 
-export function Screen({ children, scroll = true, contentStyle }: { children: React.ReactNode; scroll?: boolean; contentStyle?: object }) {
+export function Screen({ children, scroll = true, contentStyle, animateContent = true }: { children: React.ReactNode; scroll?: boolean; contentStyle?: object; animateContent?: boolean }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const topInset = insets.top + 10;
   const bottomInset = insets.bottom + 112;
   if (!scroll) {
-    return <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: topInset, paddingBottom: bottomInset }, contentStyle]}><Reveal style={styles.revealFill}>{children}</Reveal></View>;
+    return <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: topInset, paddingBottom: bottomInset }, contentStyle]}>{animateContent ? <Reveal style={styles.revealFill}>{children}</Reveal> : children}</View>;
   }
   return (
     <ScrollView
@@ -40,7 +40,7 @@ export function Screen({ children, scroll = true, contentStyle }: { children: Re
       showsVerticalScrollIndicator={false}
       contentInsetAdjustmentBehavior="never"
     >
-      <Reveal>{children}</Reveal>
+      {animateContent ? <Reveal>{children}</Reveal> : children}
     </ScrollView>
   );
 }
@@ -408,6 +408,7 @@ type StudentAssignmentSummary = {
 
 const studentDashboardActions: DashboardAction[] = [
   { id: 'find-teacher', title: 'ابحث عن معلم', subtitle: 'معلمون مناسبون لك', icon: 'user-plus', tone: 'teal' },
+  { id: 'in-person', title: 'حجز معلم حضوري', subtitle: 'اختر الموقع والموعد', icon: 'map-pin', tone: 'teal' },
   { id: 'subscriptions', title: 'الباقات والاشتراكات', subtitle: 'خطتك ورصيدك', icon: 'award', tone: 'gold' },
   { id: 'smart-teacher', title: 'المدرس الذكي', subtitle: 'مساعدة أثناء التعلم', icon: 'zap', tone: 'navy' },
   { id: 'materials', title: 'المواد التعليمية', subtitle: 'دروسك وملفاتك', icon: 'book-open', tone: 'teal' },
@@ -427,6 +428,8 @@ const teacherDashboardActions: DashboardAction[] = [
 const dashboardTranslations: Record<string, string> = {
   'ابحث عن معلم': 'Find a teacher',
   'معلمون مناسبون لك': 'Teachers matched to you',
+  'حجز معلم حضوري': 'Book an in-person teacher',
+  'اختر الموقع والموعد': 'Choose a location and time',
   'الباقات والاشتراكات': 'Plans and subscriptions',
   'خطتك ورصيدك': 'Your plan and balance',
   'المدرس الذكي': 'AI tutor',
@@ -492,9 +495,9 @@ function DashboardToolsMosaic({
   const { t, direction, formatNumber } = useAppPreferences();
   const isRTL = direction === 'rtl';
   const featureActionId = role === 'student' ? 'smart-teacher' : 'students';
-  const wideActionId = role === 'student' ? 'assignments' : 'review';
+  const wideActionId = role === 'student' ? null : 'review';
   const visualOrder = role === 'student'
-    ? ['smart-teacher', 'subscriptions', 'find-teacher', 'bookings', 'materials', 'assignments']
+    ? ['smart-teacher', 'subscriptions', 'find-teacher', 'in-person', 'bookings', 'materials', 'assignments']
     : ['students', 'teacher-schedule', 'wallet', 'teacher-sessions', 'teacher-materials', 'review'];
   const orderedActions = [...actions].sort((a, b) => visualOrder.indexOf(a.id) - visualOrder.indexOf(b.id));
 
@@ -608,6 +611,11 @@ function DashboardToolsMosaic({
                   <View style={[styles.studentToolCardCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
                     <Text numberOfLines={2} style={[styles.studentToolTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{title}</Text>
                     <Text numberOfLines={1} style={[styles.studentToolSubtitle, { color: colors.mutedForeground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{subtitle}</Text>
+                    {role === 'student' && action.id === 'assignments' && nextAssignment ? (
+                      <Text numberOfLines={1} style={[styles.studentToolDetail, { color: colors.accentForeground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>
+                        {nextAssignment.title} · {nextAssignment.due}
+                      </Text>
+                    ) : null}
                     {role === 'student' && action.id === 'subscriptions' && studentBalance ? (
                       <Text numberOfLines={1} style={[styles.studentToolDetail, { color: iconColor, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>
                         {formatNumber(studentBalance.remainingMinutes)} {t('دقيقة', 'min')} · {formatNumber(studentBalance.sessionsRemaining)} {t('جلسات', 'sessions')}

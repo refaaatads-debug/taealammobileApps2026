@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, AppState, Image, Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import CertificatePdfDocument from "@/components/CertificatePdfDocument";
 import { router } from "expo-router";
@@ -9,6 +9,8 @@ import { useColors } from "@/hooks/useColors";
 import { useAjyal } from "@/hooks/useAjyal";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { withTimeout } from "@/lib/asyncTimeout";
+import { PRIVATE_FILE_REFRESH_MS } from "@/lib/privateFiles";
 import { useAppPreferences } from "@/contexts/AppPreferencesContext";
 import ProfileInPersonSection from "@/components/ProfileInPersonSection";
 import {
@@ -29,6 +31,8 @@ type CertificateViewerState = {
   id: string;
   name: string;
   fileName: string;
+  ownerId: string | undefined;
+  expiresAt: number;
   kind: "image" | "pdf" | "unsupported";
   url: string | null;
 };
@@ -40,6 +44,9 @@ type ProfileTestHarness = {
   client: ProfileDataClient;
 };
 const STAGES = ["رياض الأطفال", "الابتدائية", "المتوسطة", "الثانوية", "قدرات", "تحصيلي"];
+// A hung account-details load (e.g. a revoked session that never settles)
+// must surface the retry UI instead of an endless spinner.
+const PROFILE_LOAD_TIMEOUT_MS = 15_000;
 const WEEK_DAYS = [
   { key: "sunday", ar: "الأحد", en: "Sunday" },
   { key: "monday", ar: "الإثنين", en: "Monday" },
@@ -127,6 +134,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
   const ajyal = useAjyal();
   const user = testHarness?.session.user ?? auth.user;
   const role = testHarness?.session.role ?? ajyal.role;
+  const userId = user?.id;
   const profile = testHarness
     ? {
         displayName: testHarness.session.user.email,
@@ -176,7 +184,29 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
   const [certificateOpenError, setCertificateOpenError] = useState<{ id: string; message: string; canRestore?: boolean } | null>(null);
   const [openingCertificateId, setOpeningCertificateId] = useState<string | null>(null);
   const [restoringCertificateId, setRestoringCertificateId] = useState<string | null>(null);
-  const [certificateViewer, setCertificateViewer] = useState<CertificateViewerState | null>(null);
+  const [certificateViewerState, setCertificateViewer] = useState<CertificateViewerState | null>(null);
+  const certificateRequest = useRef(0);
+  const certificateOwner = useRef(userId);
+  certificateOwner.current = userId;
+  useEffect(() => () => { certificateRequest.current += 1; }, []);
+  const certificateViewer = certificateViewerState && certificateViewerState.ownerId === userId
+    && Date.now() < certificateViewerState.expiresAt ? certificateViewerState : null;
+  useEffect(() => {
+    certificateRequest.current += 1;
+    setCertificateViewer(null);
+    if (!supabase || testHarness) return;
+    const { data } = supabase.auth.onAuthStateChange(() => { certificateRequest.current += 1; setCertificateViewer(null); });
+    return () => data.subscription.unsubscribe();
+  }, [userId, testHarness]);
+  useEffect(() => {
+    if (!certificateViewerState) return;
+    // Drop bearer URLs before expiry. Reopening always signs again.
+    const timer = setTimeout(() => setCertificateViewer(null), Math.max(0, certificateViewerState.expiresAt - Date.now()));
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") setCertificateViewer(null);
+    });
+    return () => { clearTimeout(timer); listener.remove(); };
+  }, [certificateViewerState]);
   const [certificatePdfLoading, setCertificatePdfLoading] = useState(false);
   const [certificatePdfError, setCertificatePdfError] = useState(false);
   const [certificatePdfAttempt, setCertificatePdfAttempt] = useState(0);
@@ -187,17 +217,21 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
   const load = useCallback(async () => {
     setDataLoaded(false);
     setLoadError(false);
-    if (!profileClient || !user || (role !== "student" && role !== "teacher")) {
+    if (!profileClient || !userId || (role !== "student" && role !== "teacher")) {
       setLoading(false);
       setLoadError(true);
       return;
     }
     setLoading(true);
     try {
-      const data = await loadProfileData(
-        profileClient as unknown as ProfileDataClient,
-        user.id,
-        role as ProfileRole,
+      const data = await withTimeout(
+        loadProfileData(
+          profileClient as unknown as ProfileDataClient,
+          userId,
+          role as ProfileRole,
+        ),
+        PROFILE_LOAD_TIMEOUT_MS,
+        "profile-load-timeout",
       );
       setFullName(data.fullName);
       setPhone(data.phone);
@@ -225,7 +259,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
     } finally {
       setLoading(false);
     }
-  }, [profileClient, role, user, t]);
+  }, [profileClient, role, userId]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -381,6 +415,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
 
   const restoreCertificate = async (id: string, fileUrl: string, fileName: string, displayName: string) => {
     if (restoringCertificateId) return;
+    const request = ++certificateRequest.current;
     setRestoringCertificateId(id);
     try {
       const picked = await DocumentPicker.getDocumentAsync({
@@ -405,9 +440,10 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
         asset.mimeType,
         bytes,
       );
+      const signedAt = Date.now();
       const url = await getCertificateOpenUrl(profileClient as unknown as ProfileDataClient, fileUrl);
       setCertificateOpenError(null);
-      setCertificateViewer({ id, name: displayName, fileName, kind: "image", url });
+      if (certificateOwner.current === userId && request === certificateRequest.current) setCertificateViewer({ id, name: displayName, fileName, kind: "image", url, ownerId: userId, expiresAt: signedAt + PRIVATE_FILE_REFRESH_MS });
     } catch (error) {
       setCertificateOpenError({
         id,
@@ -422,9 +458,11 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
   const openCertificate = async (id: string, fileUrl: string, fileName: string, displayName: string) => {
     if (openingCertificateId) return;
     setCertificateOpenError(null);
+    const request = ++certificateRequest.current;
     setOpeningCertificateId(id);
     try {
       const kind = certificateContentKind(fileName || fileUrl);
+      const signedAt = Date.now();
       const url = kind === "image" || kind === "pdf"
         ? await getCertificateOpenUrl(profileClient as unknown as ProfileDataClient | null, fileUrl)
         : null;
@@ -433,7 +471,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
         setCertificatePdfError(false);
         setCertificatePdfAttempt(0);
       }
-      setCertificateViewer({ id, name: displayName, fileName, kind, url });
+      if (certificateOwner.current === userId && request === certificateRequest.current) setCertificateViewer({ id, name: displayName, fileName, kind, url, ownerId: userId, expiresAt: signedAt + PRIVATE_FILE_REFRESH_MS });
     } catch (error) {
       const detail = message(error, t("تعذر فتح الشهادة. أعد المحاولة.", "Could not open the certificate. Please try again."));
       const canRestore = /object not found|file not found|no such object/i.test(detail);
@@ -451,7 +489,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
 
   return (
     <>
-    <Screen>
+    <Screen animateContent={false}>
        <Header avatarText={profile?.displayName?.slice(0, 1)} eyebrow={t("مساحتك الشخصية", "Your personal space")} title={t("حسابي", "Profile")} onBell={() => router.push("/notifications")} />
          <View style={[styles.hero, { backgroundColor: colors.card, borderColor: colors.border, flexDirection: isRTL ? "row" : "row-reverse", shadowColor: colors.primary }]}>
            <View style={[styles.heroGlow, { backgroundColor: colors.navySoft, pointerEvents: "none" }]} />
@@ -514,7 +552,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
               </FormCard>
             </ProfileSection>
 
-          {!teacher && !testHarness && user?.id ? <ProfileInPersonSection number="٠٢" role="student" userId={user.id} /> : null}
+          {!teacher && !testHarness && user?.id ? <ProfileInPersonSection key={`student-address-${user.id}`} number="٠٢" role="student" userId={user.id} /> : null}
           {teacher ? <>
             <ProfileSection number="٠٢" title={t("ملفك التعليمي", "Your teaching profile")} hint={t("عرّف الطلاب بخبرتك ومواعيدك", "Introduce students to your experience and availability")} icon="book-open">
               <FormCard>
@@ -528,7 +566,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
               </FormCard>
             </ProfileSection>
 
-            {!testHarness && user?.id ? <ProfileInPersonSection number="٠٣" role="teacher" userId={user.id} /> : null}
+            {!testHarness && user?.id ? <ProfileInPersonSection key={`teacher-address-${user.id}`} number="٠٣" role="teacher" userId={user.id} /> : null}
             <ProfileSection number="٠٤" title={t("البيانات البنكية", "Bank details")} hint={t("لتسهيل معالجة طلبات السحب", "For withdrawal processing")} icon="credit-card">
               <FormCard>
                <Field testID="teacher-bank-name" label={t("اسم البنك", "Bank name")} value={bankName} onChangeText={setBankName} />
@@ -621,6 +659,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
              <LinkRow icon="message-circle" label={t("تواصل مع الفريق", "Contact the team")} onPress={() => router.push("/support")} />
              <LinkRow icon="shield" label={t("سياسة الخصوصية", "Privacy policy")} onPress={() => router.push("/privacy")} />
              <LinkRow icon="file-text" label={t("شروط الاستخدام", "Terms of use")} onPress={() => router.push("/terms")} />
+             <LinkRow icon="trash-2" label={t("حذف حسابي", "Delete my account")} onPress={() => router.push("/delete-account")} />
             </FormCard>
           </ProfileSection>
           <View
@@ -689,7 +728,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
       visible={certificateViewer !== null}
       animationType="fade"
       presentationStyle="fullScreen"
-      onRequestClose={() => setCertificateViewer(null)}
+      onRequestClose={() => { certificateRequest.current += 1; setCertificateViewer(null); }}
       testID="certificate-viewer"
     >
       <View
@@ -708,7 +747,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
             testID="close-certificate-viewer"
             accessibilityRole="button"
             accessibilityLabel={t("إغلاق عارض الشهادة", "Close certificate viewer")}
-            onPress={() => setCertificateViewer(null)}
+            onPress={() => { certificateRequest.current += 1; setCertificateViewer(null); }}
             hitSlop={8}
             style={styles.viewerClose}
           >
@@ -762,9 +801,12 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
                   testID="retry-certificate-pdf"
                   accessibilityRole="button"
                   onPress={() => {
-                    setCertificatePdfError(false);
-                    setCertificatePdfLoading(true);
-                    setCertificatePdfAttempt((attempt) => attempt + 1);
+                    if (!certificateViewer) return;
+                    const certificate = certificates.find((item) => item.id === certificateViewer.id);
+                    setCertificateViewer(null);
+                    if (certificate && typeof certificate.file_url === "string") {
+                      void openCertificate(certificateViewer.id, certificate.file_url, certificateViewer.fileName, certificateViewer.name);
+                    }
                   }}
                   style={[styles.viewerPdfRetry, { backgroundColor: colors.primary }]}
                 >
@@ -897,7 +939,7 @@ function ToggleRow({ testID, icon, label, value, onValueChange }: { testID?: str
   return <View style={[styles.toggle, { borderBottomColor: colors.border, flexDirection: direction === "rtl" ? "row" : "row-reverse" }]}><Switch testID={testID} value={value} onValueChange={onValueChange} trackColor={{ false: colors.muted, true: colors.teal }} thumbColor={colors.card} /><Text style={[styles.toggleText, { color: colors.foreground, textAlign: direction === "rtl" ? "right" : "left", writingDirection: direction }]}>{label}</Text><View style={[styles.toggleIcon, { backgroundColor: iconBackground }]}><Icon name={icon} size={16} color={iconColor} /></View></View>;
 }
 
-function LinkRow({ icon, label, onPress, destructive = false, testID }: { icon: "help-circle" | "message-circle" | "shield" | "file-text" | "log-out"; label: string; onPress: () => void; destructive?: boolean; testID?: string }) {
+function LinkRow({ icon, label, onPress, destructive = false, testID }: { icon: "help-circle" | "message-circle" | "shield" | "file-text" | "log-out" | "trash-2"; label: string; onPress: () => void; destructive?: boolean; testID?: string }) {
   const colors = useColors();
   const { direction } = useAppPreferences();
   const iconColor = destructive ? colors.destructive : icon === "help-circle" ? colors.primary : icon === "message-circle" ? colors.teal : colors.accentForeground;

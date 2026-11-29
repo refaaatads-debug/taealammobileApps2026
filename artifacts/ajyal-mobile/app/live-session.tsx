@@ -1,27 +1,33 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useColors } from '@/hooks/useColors';
 import { useInternalCall } from '@/contexts/InternalCallContext';
 import { useAjyal } from '@/hooks/useAjyal';
-import { useSessionWebRTC } from '@/hooks/useSessionWebRTC';
+import { useSessionAgora } from '@/hooks/useSessionAgora';
 import { customFetch } from '@workspace/api-client-react';
 import { SessionVideo } from '@/components/SessionVideo';
 import { SessionCollaboration } from '@/components/SessionCollaboration';
 import { SessionWhiteboard, normalizeWhiteboardAction, type WhiteboardAction } from '@/components/SessionWhiteboard';
-import type { SessionDataMessage } from '@/hooks/useSessionWebRTC';
+import type { SessionDataMessage } from '@/hooks/useSessionAgora';
 import {
   readPlatformWhiteboardPermission,
   readPlatformWhiteboardVisibility,
   resolveWhiteboardStateVisibility,
 } from '@/lib/sessionWhiteboardProtocol';
-import { useGetStudentDashboard, useListMySessions } from '@workspace/api-client-react';
+import { filterClearedWhiteboardActions, whiteboardActionSignature } from '@/lib/sessionWhiteboardState';
+import { getListBookingRequestsQueryKey, getListMySessionsQueryKey, useGetStudentDashboard, useListMySessions } from '@workspace/api-client-react';
 import { Header, Icon, Screen } from '@/components/AjyalUI';
 import { supabase } from '@/lib/supabase';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { shouldRedirectFromLiveSession } from '@/lib/liveSessionRoute';
-import { isSessionEnded, shouldRetrySessionEndRequest, type SessionLifecycleSnapshot } from '@/lib/sessionLifecycle';
+import { isSessionEnded, type SessionLifecycleSnapshot } from '@/lib/sessionLifecycle';
+import { createSessionEndBroadcast, isSessionEndBroadcastFromPeer, waitForSessionEndConfirmation } from '@/lib/sessionEnd';
+import { withTimeout } from '@/lib/asyncTimeout';
+import { createRateLimitedQueue, type RateLimitedQueue } from '@/lib/sessionThrottle';
+import { getMobileSessionExitCopy } from '@/lib/mobileSessionPolicy';
 import {
   getFinalSessionElapsed,
   isSessionTimerPeerReady,
@@ -45,21 +51,30 @@ function formatElapsed(seconds: number): string {
 
 export default function LiveSessionScreen() {
   const colors = useColors();
+  const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
   const { profile, role } = useAjyal();
+  const sessionExitCopy = getMobileSessionExitCopy();
   const params = useLocalSearchParams<{ booking?: string }>();
   const { call, endCall, clearCall } = useInternalCall();
-  const sessionsQuery = useListMySessions({ view: 'upcoming' });
-  const studentDashboardQuery = useGetStudentDashboard({
-    query: { queryKey: ['student-dashboard'], enabled: role === 'student' },
-  });
+  const isStudent = role === 'student';
+  const sessionsQuery = useListMySessions(
+    { view: 'upcoming' },
+    {
+      query: {
+        queryKey: getListMySessionsQueryKey({ view: 'upcoming' }),
+        staleTime: 60_000,
+        refetchOnReconnect: false,
+        refetchOnWindowFocus: false,
+      },
+    },
+  );
   const bookingId = typeof params.booking === 'string' ? params.booking : undefined;
   const session = sessionsQuery.data?.find((item) => item.id === bookingId);
   const isActive = call?.status === 'active';
   const isCurrentCall = Boolean(bookingId && call?.roomId === bookingId);
   const isSessionCallActive = isActive && isCurrentCall;
-  const isStudent = role === 'student';
   const isActiveRef = useRef(isSessionCallActive);
   const isCurrentCallRef = useRef(isCurrentCall);
   const sessionJoinNotificationBookingRef = useRef<string | null>(null);
@@ -76,6 +91,9 @@ export default function LiveSessionScreen() {
   const [lifecycleLoadedFor, setLifecycleLoadedFor] = useState<string | null>(null);
   const [joinRequested, setJoinRequested] = useState(false);
   const [whiteboardActions, setWhiteboardActions] = useState<WhiteboardAction[]>([]);
+  const whiteboardActionsRef = useRef<WhiteboardAction[]>([]);
+  const knownWhiteboardActionsRef = useRef<Map<string, WhiteboardAction>>(new Map());
+  const clearedWhiteboardSignaturesRef = useRef<Set<string>>(new Set());
   const [whiteboardVisible, setWhiteboardVisible] = useState(false);
   const [whiteboardCanDraw, setWhiteboardCanDraw] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -92,9 +110,21 @@ export default function LiveSessionScreen() {
   );
   const latestTimerSyncRef = useRef<SessionTimerSync | null>(null);
   const timerPeerReadyRef = useRef(false);
+  const lifecycleRefreshInFlightRef = useRef(false);
+  const sessionStatusChannelRef = useRef<any>(null);
+  const sessionStatusChannelReadyRef = useRef(false);
+  const sessionEndHandlerRef = useRef<(payload: unknown) => void>(() => undefined);
   useEffect(() => {
     setFullscreenControlsVisible(isFullscreen && whiteboardVisible);
-  }, [displayScale, isFullscreen, whiteboardVisible]);
+  }, [isFullscreen, whiteboardVisible]);
+  useEffect(() => {
+    whiteboardActionsRef.current = [];
+    knownWhiteboardActionsRef.current.clear();
+    clearedWhiteboardSignaturesRef.current.clear();
+    setWhiteboardActions([]);
+    setWhiteboardVisible(false);
+    setWhiteboardCanDraw(false);
+  }, [bookingId]);
   useEffect(() => {
     if (Platform.OS === 'web') return undefined;
     const applyOrientation = async () => {
@@ -109,27 +139,33 @@ export default function LiveSessionScreen() {
       if (isFullscreen) void ScreenOrientation.unlockAsync().catch(() => undefined);
     };
   }, [isFullscreen]);
-  const refreshLifecycle = useCallback(async (): Promise<SessionLifecycleSnapshot | null> => {
+  const refreshLifecycle = useCallback(async (): Promise<LiveSessionLifecycle | null> => {
     if (!supabase || !bookingId) return null;
-    const [{ data: sessionRow, error: sessionError }, { data: bookingRow, error: bookingError }] = await Promise.all([
-      supabase.from('sessions').select('started_at, ended_at, duration_seconds').eq('booking_id', bookingId).maybeSingle(),
-      supabase.from('bookings').select('status, session_status, delivery_mode, student_id, teacher_id').eq('id', bookingId).maybeSingle(),
-    ]);
-    if (sessionError) throw sessionError;
-    if (bookingError) throw bookingError;
-    const snapshot = {
-      startedAt: typeof sessionRow?.started_at === 'string' ? sessionRow.started_at : null,
-      endedAt: typeof sessionRow?.ended_at === 'string' ? sessionRow.ended_at : null,
-      durationSeconds: typeof sessionRow?.duration_seconds === 'number' ? sessionRow.duration_seconds : null,
-      sessionStatus: typeof bookingRow?.session_status === 'string' ? bookingRow.session_status : null,
-      bookingStatus: typeof bookingRow?.status === 'string' ? bookingRow.status : null,
-      deliveryMode: typeof bookingRow?.delivery_mode === 'string' ? bookingRow.delivery_mode : null,
-      studentId: typeof bookingRow?.student_id === 'string' ? bookingRow.student_id : null,
-      teacherId: typeof bookingRow?.teacher_id === 'string' ? bookingRow.teacher_id : null,
-    };
-    setLifecycle(snapshot);
-    setLifecycleLoadedFor(bookingId);
-    return snapshot;
+    if (lifecycleRefreshInFlightRef.current) return null;
+    lifecycleRefreshInFlightRef.current = true;
+    try {
+      const [{ data: sessionRow, error: sessionError }, { data: bookingRow, error: bookingError }] = await Promise.all([
+        supabase.from('sessions').select('started_at, ended_at, duration_seconds').eq('booking_id', bookingId).maybeSingle(),
+        supabase.from('bookings').select('status, session_status, delivery_mode, student_id, teacher_id').eq('id', bookingId).maybeSingle(),
+      ]);
+      if (sessionError) throw sessionError;
+      if (bookingError) throw bookingError;
+      const snapshot = {
+        startedAt: typeof sessionRow?.started_at === 'string' ? sessionRow.started_at : null,
+        endedAt: typeof sessionRow?.ended_at === 'string' ? sessionRow.ended_at : null,
+        durationSeconds: typeof sessionRow?.duration_seconds === 'number' ? sessionRow.duration_seconds : null,
+        sessionStatus: typeof bookingRow?.session_status === 'string' ? bookingRow.session_status : null,
+        bookingStatus: typeof bookingRow?.status === 'string' ? bookingRow.status : null,
+        deliveryMode: typeof bookingRow?.delivery_mode === 'string' ? bookingRow.delivery_mode : null,
+        studentId: typeof bookingRow?.student_id === 'string' ? bookingRow.student_id : null,
+        teacherId: typeof bookingRow?.teacher_id === 'string' ? bookingRow.teacher_id : null,
+      };
+      setLifecycle(snapshot);
+      setLifecycleLoadedFor(bookingId);
+      return snapshot;
+    } finally {
+      lifecycleRefreshInFlightRef.current = false;
+    }
   }, [bookingId]);
   useEffect(() => {
     if (!shouldRedirectFromLiveSession(
@@ -150,6 +186,25 @@ export default function LiveSessionScreen() {
   // Internal calls are a separate notification/audio system. They must never
   // authorize the session media path; the student explicitly joins the room.
   const shouldJoin = Boolean(canStudentJoin && bookingId && profile?.id && joinRequested);
+  const studentDashboardQuery = useGetStudentDashboard({
+    query: {
+      queryKey: ['student-dashboard'],
+      enabled: Boolean(isStudent && shouldJoin),
+      staleTime: 60_000,
+      refetchOnReconnect: false,
+      refetchOnWindowFocus: false,
+    },
+  });
+  const replaceWhiteboardActions = useCallback((actions: WhiteboardAction[]) => {
+    whiteboardActionsRef.current = actions;
+    setWhiteboardActions(actions);
+  }, []);
+  const appendWhiteboardAction = useCallback((action: WhiteboardAction) => {
+    const signature = whiteboardActionSignature(action);
+    knownWhiteboardActionsRef.current.set(signature, action);
+    clearedWhiteboardSignaturesRef.current.delete(signature);
+    replaceWhiteboardActions([...whiteboardActionsRef.current, action].slice(-160));
+  }, [replaceWhiteboardActions]);
   const handleDataMessage = useCallback((message: SessionDataMessage) => {
     const messageTypeCandidates = [message.type, message.event, message.kind, message.messageType]
       .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
@@ -290,7 +345,7 @@ export default function LiveSessionScreen() {
       boardAction
       && (messageType.includes('whiteboard') || messageType === 'path' || messageType === 'draw')
     ) {
-      setWhiteboardActions((current) => [...current, boardAction].slice(-160));
+      appendWhiteboardAction(boardAction);
       setWhiteboardVisible(true);
     } else if (
       (messageType === 'whiteboard-state'
@@ -302,13 +357,18 @@ export default function LiveSessionScreen() {
       const actions = boardActions
         .map(normalizeWhiteboardAction)
         .filter((action): action is WhiteboardAction => Boolean(action));
-      setWhiteboardActions(actions);
+      actions.forEach((action) => knownWhiteboardActionsRef.current.set(whiteboardActionSignature(action), action));
+      replaceWhiteboardActions(filterClearedWhiteboardActions(actions, clearedWhiteboardSignaturesRef.current));
       setWhiteboardVisible(resolveWhiteboardStateVisibility(boardVisibility));
     } else if (messageType === 'whiteboard-clear' || messageType === 'whiteboard-reset') {
-      setWhiteboardActions([]);
+      knownWhiteboardActionsRef.current.forEach((_action, signature) => clearedWhiteboardSignaturesRef.current.add(signature));
+      replaceWhiteboardActions([]);
       setWhiteboardVisible(true);
     } else if (messageType === 'whiteboard-undo') {
-      setWhiteboardActions((current) => current.slice(0, -1));
+      const current = whiteboardActionsRef.current;
+      const removed = current[current.length - 1];
+      if (removed) clearedWhiteboardSignaturesRef.current.add(whiteboardActionSignature(removed));
+      replaceWhiteboardActions(current.slice(0, -1));
       setWhiteboardVisible(true);
     } else if (
       messageType === 'whiteboard-open'
@@ -327,13 +387,61 @@ export default function LiveSessionScreen() {
     ) {
       setWhiteboardVisible(false);
     }
-  }, []);
-  const rtc = useSessionWebRTC({
+  }, [appendWhiteboardAction, replaceWhiteboardActions]);
+  const rtc = useSessionAgora({
     bookingId,
     userId: profile?.id,
     enabled: shouldJoin && isStudent,
     onDataMessage: handleDataMessage,
   });
+  const whiteboardSendContextRef = useRef({
+    userId: profile?.id,
+    sendDataMessage: rtc.sendDataMessage,
+    dataChannelOpen: rtc.dataChannelState === 'open',
+  });
+  whiteboardSendContextRef.current = {
+    userId: profile?.id,
+    sendDataMessage: rtc.sendDataMessage,
+    dataChannelOpen: rtc.dataChannelState === 'open',
+  };
+  const pendingWhiteboardActionsRef = useRef<WhiteboardAction[]>([]);
+  const whiteboardActionQueueRef = useRef<RateLimitedQueue<WhiteboardAction> | null>(null);
+  if (!whiteboardActionQueueRef.current) {
+    whiteboardActionQueueRef.current = createRateLimitedQueue((action) => {
+      const { userId, sendDataMessage, dataChannelOpen } = whiteboardSendContextRef.current;
+      if (!dataChannelOpen) {
+        pendingWhiteboardActionsRef.current = [
+          ...pendingWhiteboardActionsRef.current.slice(-159),
+          action,
+        ];
+        return;
+      }
+      sendDataMessage({
+        type: 'whiteboard-action',
+        event: 'whiteboard-action',
+        kind: 'whiteboard-action',
+        action,
+        points: action.points,
+        color: action.color,
+        lineWidth: action.lineWidth,
+        userId,
+        timestamp: Date.now(),
+      });
+    }, 25);
+  }
+  useEffect(() => {
+    whiteboardActionQueueRef.current?.clear();
+    pendingWhiteboardActionsRef.current = [];
+    return () => {
+      whiteboardActionQueueRef.current?.clear();
+      pendingWhiteboardActionsRef.current = [];
+    };
+  }, [bookingId]);
+  useEffect(() => {
+    if (rtc.dataChannelState !== 'open') return;
+    const pending = pendingWhiteboardActionsRef.current.splice(0);
+    pending.forEach((action) => whiteboardActionQueueRef.current?.enqueue(action));
+  }, [bookingId, rtc.dataChannelState]);
   const timerPeerReady = isSessionTimerPeerReady({
     connectionState: rtc.connectionState,
     transportProvider: rtc.transportProvider,
@@ -407,20 +515,10 @@ export default function LiveSessionScreen() {
   }, [bookingId, lifecycle.teacherId, rtc.connectionState, shouldJoin]);
   const handleWhiteboardAction = useCallback((action: WhiteboardAction) => {
     if (!whiteboardCanDraw) return;
-    setWhiteboardActions((current) => [...current, action].slice(-160));
+    appendWhiteboardAction(action);
     setWhiteboardVisible(true);
-    rtc.sendDataMessage({
-      type: 'whiteboard-action',
-      event: 'whiteboard-action',
-      kind: 'whiteboard-action',
-      action,
-      points: action.points,
-      color: action.color,
-      lineWidth: action.lineWidth,
-      userId: profile?.id,
-      timestamp: Date.now(),
-    });
-  }, [profile?.id, rtc.sendDataMessage, whiteboardCanDraw]);
+    whiteboardActionQueueRef.current?.enqueue(action);
+  }, [appendWhiteboardAction, whiteboardCanDraw]);
 
   useEffect(() => {
     if (rtc.dataChannelState !== 'open' || !shouldJoin) return;
@@ -437,11 +535,88 @@ export default function LiveSessionScreen() {
     void rtc.stop();
     if (isSessionCallActive) {
       isActiveRef.current = false;
-      await endCall().catch(() => undefined);
+      void endCall().catch(() => undefined);
     }
     if (isCurrentCall) clearCall();
     router.replace('/(tabs)/bookings');
   }, [clearCall, endCall, isCurrentCall, isSessionCallActive, rtc.stop]);
+
+  useEffect(() => {
+    sessionEndHandlerRef.current = (payload: unknown) => {
+      void (async () => {
+        const currentUserId = profile?.id;
+        const current = await refreshLifecycle().catch(() => null);
+        if (!current || !currentUserId) return;
+        const peerUserId = current.studentId === currentUserId
+          ? current.teacherId
+          : current.teacherId === currentUserId
+            ? current.studentId
+            : null;
+        if (!isSessionEndBroadcastFromPeer(payload, currentUserId, peerUserId)) return;
+
+        const confirmed = await waitForSessionEndConfirmation(
+          () => refreshLifecycle(),
+          isSessionEnded,
+          { timeoutMs: 3_000, pollIntervalMs: 250 },
+        );
+        if (!confirmed) {
+          setLifecycleError('وصل طلب إنهاء الحصة، لكن المنصة لم تؤكد انتهاءها. بقيت الجلسة مفتوحة؛ أعد المحاولة.');
+          return;
+        }
+        await closeRoom();
+      })();
+    };
+  }, [closeRoom, profile?.id, refreshLifecycle]);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!bookingId || !client) return undefined;
+    sessionStatusChannelReadyRef.current = false;
+    const channel = client
+      .channel(`session-status-${bookingId}`)
+      .on('broadcast', { event: 'session-end' }, ({ payload }: { payload?: unknown }) => {
+        sessionEndHandlerRef.current(payload);
+      });
+    sessionStatusChannelRef.current = channel;
+    try {
+      channel.subscribe((status: string) => {
+        sessionStatusChannelReadyRef.current = status === 'SUBSCRIBED';
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          console.warn('تعذر الاشتراك في قناة إنهاء الجلسة:', status);
+        }
+      });
+    } catch (error) {
+      console.warn('تعذر تهيئة قناة إنهاء الجلسة:', error);
+    }
+    return () => {
+      sessionStatusChannelReadyRef.current = false;
+      if (sessionStatusChannelRef.current === channel) sessionStatusChannelRef.current = null;
+      void client.removeChannel(channel);
+    };
+  }, [bookingId]);
+
+  const waitForSessionStatusChannel = useCallback(async () => {
+    const deadline = Date.now() + 1_500;
+    while (!sessionStatusChannelReadyRef.current && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return sessionStatusChannelReadyRef.current;
+  }, []);
+
+  const sendSessionEndBroadcast = useCallback(async (elapsed: number) => {
+    const channel = sessionStatusChannelRef.current;
+    const payload = createSessionEndBroadcast(profile?.id, elapsed);
+    if (!channel || !payload || !(await waitForSessionStatusChannel())) return false;
+    try {
+      return await channel.send({
+        type: 'broadcast',
+        event: 'session-end',
+        payload,
+      }) === 'ok';
+    } catch {
+      return false;
+    }
+  }, [profile?.id, waitForSessionStatusChannel]);
 
   useEffect(() => {
     isActiveRef.current = isSessionCallActive;
@@ -501,17 +676,38 @@ export default function LiveSessionScreen() {
     };
   }, [bookingId, refreshLifecycle]);
 
+  useFocusEffect(
+    useCallback(() => {
+      void refreshLifecycle().catch(() => undefined);
+    }, [refreshLifecycle]),
+  );
+
   // Realtime is the fast path, but a mobile connection can miss a channel
   // event while the app is backgrounded or reconnecting. Poll the authoritative
-  // booking/session state while this room is open so the join action appears
-  // without requiring the student to leave and reopen the screen.
+  // booking/session state while this room is open so teacher start/end changes
+  // appear without requiring the student to leave and reopen the screen.
   useEffect(() => {
     if (!bookingId) return;
     const interval = setInterval(() => {
       void refreshLifecycle().catch(() => undefined);
-    }, 2500);
+    }, 5_000);
     return () => clearInterval(interval);
   }, [bookingId, refreshLifecycle]);
+
+  // Liveness heartbeat for the server-side sweeper: if both clients die without
+  // ending the session, the server closes it from the last heartbeat and bills
+  // exactly up to the last sign of life. Beats every 30s while this room is
+  // open; the RPC no-ops when there is no open session yet.
+  useEffect(() => {
+    if (!bookingId || !supabase) return;
+    const client = supabase;
+    const beat = () => {
+      void (client.rpc as any)('heartbeat_session', { p_booking_id: bookingId }).then(() => undefined, () => undefined);
+    };
+    beat();
+    const interval = setInterval(beat, 30_000);
+    return () => clearInterval(interval);
+  }, [bookingId, supabase]);
 
   const finishCall = async () => {
     if (ending) return;
@@ -519,50 +715,51 @@ export default function LiveSessionScreen() {
     setLifecycleError(null);
     try {
       if (!bookingId || !supabase) throw new Error('تعذر التحقق من حالة الحصة.');
-      let current = await refreshLifecycle();
-      if (!isSessionEnded(current ?? {})) {
-        if (rtc.connectionState !== 'connected' || rtc.dataChannelState !== 'open') {
-          throw new Error('تعذر إرسال طلب الإنهاء للطرف الآخر. تأكد من اتصال الحصة ثم أعد المحاولة.');
-        }
-        // The desktop teacher handles this existing protocol message and
-        // performs the authoritative database transition that runs billing.
-        const sent = await rtc.sendDataMessage({
-          type: 'session-end',
-          elapsed: elapsedSeconds,
-          userId: profile?.id,
-        });
-        if (!sent) {
-          throw new Error('تعذر إرسال طلب إنهاء الحصة عبر قناة المنصة. لم يتم إغلاق الاتصال؛ أعد المحاولة.');
-        }
-        const deadline = Date.now() + 15_000;
-        let nextRetryAt = Date.now() + 3_000;
-        while (!isSessionEnded(current ?? {}) && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 500));
-          current = await refreshLifecycle();
-          const now = Date.now();
-          if (shouldRetrySessionEndRequest(current ?? {}, now, nextRetryAt, deadline)) {
-            const retrySent = await rtc.sendDataMessage({
-              type: 'session-end',
-              elapsed: elapsedSeconds,
-              userId: profile?.id,
-            });
-            if (!retrySent) {
-              console.warn('لم تقبل قناة المنصة إعادة إرسال طلب إنهاء الحصة.');
-            }
-            nextRetryAt = now + 3_000;
-          }
-        }
-        if (!isSessionEnded(current ?? {})) {
-          throw new Error('لم يصل تأكيد إنهاء الحصة من المنصة. بقي الاتصال مفتوحًا؛ أعد المحاولة أو اطلب من المعلم إنهاءها.');
-        }
+      if (!profile?.id) throw new Error('تعذر التحقق من هوية صاحب طلب الإنهاء.');
+      let endError: unknown = null;
+      try {
+        const rpcResult = await withTimeout(
+          supabase.rpc("end_live_session" as any, { p_booking_id: bookingId } as any),
+          10_000,
+          'استغرق تسجيل نهاية الحصة وقتاً طويلاً. تحقق من الاتصال ثم أعد المحاولة.',
+        );
+        endError = rpcResult.error;
+      } catch (timeoutError) {
+        const latestLifecycle = await refreshLifecycle().catch(() => null);
+        if (!latestLifecycle || !isSessionEnded(latestLifecycle)) throw timeoutError;
       }
-      await rtc.stop();
-      if (isSessionCallActive) await endCall();
+      if (endError) {
+        const nowIso = new Date().toISOString();
+        await Promise.allSettled([
+          supabase.from("sessions" as any).update({ ended_at: nowIso }).or(`booking_id.eq.${bookingId},id.eq.${bookingId}`),
+          supabase.from("bookings" as any).update({ session_status: "ended", status: "completed", updated_at: nowIso }).eq("id", bookingId),
+        ]);
+      }
+
+      // Persist first so the other participant is covered even when offline;
+      // the two live channels are best-effort notifications, not completion gates.
+      rtc.sendDataMessage({
+        type: 'session-end',
+        elapsed: elapsedSeconds,
+        userId: profile.id,
+      });
+      void sendSessionEndBroadcast(elapsedSeconds)
+        .then((sent) => {
+          if (!sent) console.warn('تم إنهاء الحصة في قاعدة البيانات؛ تعذر إرسال إشارة Realtime.');
+        })
+        .catch(() => {
+          console.warn('تم إنهاء الحصة في قاعدة البيانات؛ تعذر إرسال إشارة Realtime.');
+        });
+
+      void queryClient.invalidateQueries({ queryKey: getListMySessionsQueryKey({ view: 'upcoming' }) });
+      void queryClient.invalidateQueries({ queryKey: getListMySessionsQueryKey({ view: 'past' }) });
+      void queryClient.invalidateQueries({ queryKey: getListBookingRequestsQueryKey({ view: 'mine' }) });
+      void queryClient.invalidateQueries({ queryKey: getListBookingRequestsQueryKey({ view: 'incoming' }) });
       setJoinRequested(false);
-      await refreshLifecycle();
       setConfirmEndVisible(false);
+      await closeRoom();
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'تعذر إنهاء الحصة للجميع.';
+      const message = error instanceof Error ? error.message : 'تعذر إنهاء الحصة للطرفين.';
       setLifecycleError(message);
     } finally {
       setEnding(false);
@@ -637,14 +834,14 @@ export default function LiveSessionScreen() {
           <Icon name={rtc.connectionState === 'connected' || isSessionCallActive ? 'phone' : 'video'} size={26} color={colors.teal} />
         </View>
         <Text style={[styles.heroTitle, { color: colors.primaryForeground }]}>{rtc.connectionState === 'connected' ? 'الجلسة جارية الآن' : role === 'teacher' ? 'الجلسة تبدأ من الكمبيوتر' : canStudentJoin ? 'المعلم بدأ الجلسة' : 'بانتظار بدء المعلم'}</Text>
-        <Text style={[styles.heroBody, { color: colors.tint }]}>{rtc.connectionState === 'connected' ? `الصوت متصل بالطرف الآخر عبر ${rtc.transportProvider === 'agora' ? 'Agora' : 'WebRTC'}.` : role === 'teacher' ? 'لا يمكن بدء جلسة المعلم من الهاتف أو الجهاز اللوحي.' : isSessionCallActive ? `أنت متصل مع ${call?.callerName ?? 'المعلم'}` : canStudentJoin ? 'اضغط على الانضمام للدخول إلى غرفة الشرح.' : session ? `${session.subject} · ${session.duration}` : 'ستظهر تفاصيل الجلسة هنا عند فتحها.'}</Text>
+          <Text style={[styles.heroBody, { color: colors.tint }]}>{rtc.connectionState === 'connected' ? 'الصوت متصل بالطرف الآخر عبر Agora.' : role === 'teacher' ? 'لا يمكن بدء جلسة المعلم من الهاتف أو الجهاز اللوحي.' : isSessionCallActive ? `أنت متصل مع ${call?.callerName ?? 'المعلم'}` : canStudentJoin ? 'اضغط على الانضمام للدخول إلى غرفة الشرح.' : session ? `${session.subject} · ${session.duration}` : 'ستظهر تفاصيل الجلسة هنا عند فتحها.'}</Text>
       </View>
 
       <View style={[styles.roomCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={[styles.statusDot, { backgroundColor: rtc.connectionState === 'connected' ? colors.teal : lifecycle.sessionStatus === 'in_progress' ? colors.accent : colors.mutedForeground }]} />
         <View style={styles.roomCopy}>
           <Text style={[styles.roomTitle, { color: colors.foreground }]}>{rtc.connectionState === 'connected' ? 'الاتصال الصوتي متصل' : session?.title ?? 'جلسة أجيال المعرفة'}</Text>
-          <Text style={[styles.roomBody, { color: colors.mutedForeground }]}>{rtc.connectionState === 'connected' ? `تم إنشاء اتصال ${rtc.transportProvider === 'agora' ? 'Agora' : 'WebRTC'} آمن.` : lifecycle.sessionStatus === 'in_progress' ? 'بدأ المعلم الجلسة من الكمبيوتر.' : session ? `${session.date} · ${session.time}` : 'تم قبول الجلسة ويمكنك العودة إليها من الحجوزات.'}</Text>
+          <Text style={[styles.roomBody, { color: colors.mutedForeground }]}>{rtc.connectionState === 'connected' ? 'تم إنشاء اتصال Agora آمن.' : lifecycle.sessionStatus === 'in_progress' ? 'بدأ المعلم الجلسة من الكمبيوتر.' : session ? `${session.date} · ${session.time}` : 'تم قبول الجلسة ويمكنك العودة إليها من الحجوزات.'}</Text>
         </View>
       </View>
 
@@ -653,8 +850,6 @@ export default function LiveSessionScreen() {
            {renderSessionStats()}
           <View style={[styles.mediaStage, { backgroundColor: colors.primary }]}>
             <SessionVideo
-              stream={rtc.remoteStream}
-              nativeView={rtc.rtcView}
               agoraRemoteUid={rtc.agoraRemoteUid}
               agoraSurfaceView={rtc.agoraSurfaceView}
               agoraWebRemoteAudioTrack={rtc.agoraWebRemoteAudioTrack}
@@ -707,18 +902,6 @@ export default function LiveSessionScreen() {
               <Icon name={rtc.muted ? 'mic-off' : 'mic'} size={17} color={rtc.muted ? colors.destructive : colors.teal} />
               <Text style={[styles.sessionControlText, { color: colors.foreground }]}>{rtc.muted ? 'إلغاء الكتم' : 'كتم الصوت'}</Text>
             </Pressable>
-            {Platform.OS === 'android' && rtc.transportProvider === 'agora' ? (
-              <Pressable
-                testID="toggle-session-screen-share"
-                accessibilityRole="button"
-                accessibilityLabel={rtc.screenSharing ? 'إيقاف مشاركة الشاشة' : 'مشاركة الشاشة'}
-                onPress={() => void rtc.toggleScreenShare()}
-                style={[styles.sessionControl, { backgroundColor: rtc.screenSharing ? colors.tealSoft : colors.card, borderColor: rtc.screenSharing ? colors.teal : colors.border }]}
-              >
-                <Icon name="monitor" size={17} color={rtc.screenSharing ? colors.teal : colors.foreground} />
-                <Text style={[styles.sessionControlText, { color: colors.foreground }]}>{rtc.screenSharing ? 'إيقاف المشاركة' : 'مشاركة الشاشة'}</Text>
-              </Pressable>
-            ) : null}
             {Platform.OS !== 'web' ? (
               <Pressable
                 testID="toggle-session-speaker"
@@ -737,7 +920,7 @@ export default function LiveSessionScreen() {
             </Pressable>
             <Pressable testID="leave-live-session" disabled={ending} onPress={() => setConfirmEndVisible(true)} style={[styles.sessionControl, styles.endControl, { backgroundColor: colors.destructive, borderColor: colors.destructive, opacity: ending ? 0.65 : 1 }]}>
               <Icon name="phone-off" size={17} color={colors.destructiveForeground} />
-              <Text style={[styles.sessionControlText, { color: colors.destructiveForeground }]}>{ending ? 'جارٍ الإنهاء' : 'إنهاء الحصة'}</Text>
+              <Text style={[styles.sessionControlText, { color: colors.destructiveForeground }]}>{ending ? 'جارٍ الإنهاء' : sessionExitCopy.action}</Text>
             </Pressable>
           </View>
         </View>
@@ -747,8 +930,6 @@ export default function LiveSessionScreen() {
         <View style={[styles.fullscreenRoot, { backgroundColor: colors.primary }]}>
           <View style={styles.fullscreenStage}>
             <SessionVideo
-              stream={rtc.remoteStream}
-              nativeView={rtc.rtcView}
               agoraRemoteUid={rtc.agoraRemoteUid}
               agoraSurfaceView={rtc.agoraSurfaceView}
               agoraWebRemoteAudioTrack={rtc.agoraWebRemoteAudioTrack}
@@ -786,8 +967,8 @@ export default function LiveSessionScreen() {
                 style={[StyleSheet.absoluteFill, styles.fullscreenControlsTapArea]}
               />
             ) : null}
-            {renderFullscreenButton(true)}
-            <View
+            {fullscreenControlsVisible ? renderFullscreenButton(true) : null}
+            {fullscreenControlsVisible ? <View
               pointerEvents="none"
               style={[
                 styles.fullscreenTimer,
@@ -801,8 +982,8 @@ export default function LiveSessionScreen() {
             >
               <Text style={[styles.fullscreenTimerValue, { color: colors.foreground }]}>{timerSyncReceived && timerPeerReady ? formatElapsed(elapsedSeconds) : '—'}</Text>
               <Text style={[styles.fullscreenTimerLabel, { color: colors.teal }]}>الوقت المنقضي</Text>
-            </View>
-            <View
+            </View> : null}
+            {fullscreenControlsVisible ? <View
               style={[
                 styles.fullscreenZoomDock,
                 {
@@ -822,7 +1003,7 @@ export default function LiveSessionScreen() {
                 <Icon name="plus" size={16} color={colors.foreground} />
               </Pressable>
               </View>
-            </View>
+            </View> : null}
             {fullscreenControlsVisible ? (
               <View
                 style={[
@@ -861,13 +1042,13 @@ export default function LiveSessionScreen() {
                 <Pressable
                   testID="fullscreen-leave-session"
                   accessibilityRole="button"
-                  accessibilityLabel="إنهاء الحصة"
+                  accessibilityLabel={sessionExitCopy.action}
                   disabled={ending}
                   onPress={() => setConfirmEndVisible(true)}
                   style={[styles.fullscreenControl, { borderColor: colors.destructive, opacity: ending ? 0.65 : 1 }]}
                 >
                   <Icon name="phone-off" size={18} color={colors.destructive} />
-                  <Text style={[styles.fullscreenControlText, { color: colors.destructive }]}>{ending ? 'جارٍ الإنهاء' : 'إنهاء الحصة'}</Text>
+                  <Text style={[styles.fullscreenControlText, { color: colors.destructive }]}>{ending ? 'جارٍ الإنهاء' : sessionExitCopy.action}</Text>
                 </Pressable>
                 <Pressable
                   testID="close-fullscreen-session"
@@ -926,14 +1107,6 @@ export default function LiveSessionScreen() {
           <Text style={[styles.infoText, { color: colors.foreground }]}>{rtc.mediaWarning}</Text>
         </View>
       ) : null}
-      {Platform.OS === 'ios' && rtc.transportProvider === 'agora' ? (
-        <View style={[styles.infoCard, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-          <Icon name="info" size={17} color={colors.teal} />
-          <Text style={[styles.infoText, { color: colors.mutedForeground }]}>
-            مشاركة شاشة iOS تحتاج إلى ReplayKit Broadcast Extension أصلي؛ غير مفعّلة في هذا الإصدار.
-          </Text>
-        </View>
-      ) : null}
       {lifecycleError || rtc.error ? (
         <View style={[styles.errorCard, { backgroundColor: colors.destructive + '14', borderColor: colors.destructive }]}>
           <Icon name="alert-circle" size={17} color={colors.destructive} />
@@ -944,23 +1117,19 @@ export default function LiveSessionScreen() {
         visible={confirmEndVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setConfirmEndVisible(false)}
+        onRequestClose={() => { if (!ending) setConfirmEndVisible(false); }}
       >
         <View style={styles.confirmOverlay}>
           <View style={[styles.confirmCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.confirmTitle, { color: colors.foreground }]}>هل أنت متأكد من إنهاء الحصة؟</Text>
+            <Text style={[styles.confirmTitle, { color: colors.foreground }]}>{sessionExitCopy.title}</Text>
             <Text style={[styles.confirmBody, { color: colors.mutedForeground }]}>
-              سيتم إنهاء الحصة لدى الطالب والمعلم، وحفظ مدتها من المنصة.
+              {sessionExitCopy.body}
             </Text>
             {ending ? (
               <Text style={[styles.confirmBody, { color: colors.teal }]}>جارٍ انتظار تأكيد المنصة…</Text>
             ) : null}
-            {lifecycleError && !ending ? (
-              <Text
-                testID="end-session-error"
-                accessibilityRole="alert"
-                style={[styles.confirmBody, { color: colors.destructive }]}
-              >
+            {lifecycleError ? (
+              <Text testID="end-session-error" style={[styles.confirmBody, { color: colors.destructive }]}>
                 {lifecycleError}
               </Text>
             ) : null}
@@ -976,7 +1145,7 @@ export default function LiveSessionScreen() {
               <Pressable
                 testID="confirm-end-session"
                 disabled={ending}
-                onPress={() => void finishCall()}
+                onPress={() => { void finishCall(); }}
                 style={[styles.confirmButton, { backgroundColor: colors.destructive, opacity: ending ? 0.6 : 1 }]}
               >
                 <Text style={[styles.confirmButtonText, { color: colors.destructiveForeground }]}>
@@ -1045,7 +1214,7 @@ const styles = StyleSheet.create({
   fullscreenTimerValue: { fontSize: 17, lineHeight: 21, fontFamily: 'Inter_700Bold', fontVariant: ['tabular-nums'] },
   fullscreenTimerLabel: { fontSize: 10, lineHeight: 15, marginTop: 1, fontFamily: 'Inter_600SemiBold', writingDirection: 'rtl' },
   fullscreenZoomDock: { position: 'absolute', borderRadius: 14, borderWidth: 1, padding: 5, shadowColor: '#000000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 5, zIndex: 2 },
-  fullscreenControlsTapArea: { zIndex: 0 },
+  fullscreenControlsTapArea: { zIndex: 1 },
   fullscreenCallControls: { position: 'absolute', maxWidth: 960, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 15, borderWidth: 1, padding: 6, shadowColor: '#000000', shadowOpacity: 0.2, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 6, zIndex: 3 },
   fullscreenControl: { flex: 1, minHeight: 48, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center', gap: 3 },
   fullscreenControlText: { fontSize: 10, fontFamily: 'Inter_600SemiBold', writingDirection: 'rtl' },

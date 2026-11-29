@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,12 +15,12 @@ import {
 import { router, useFocusEffect } from "expo-router";
 import { BlurHashImage } from "@/components/BlurHashImage";
 import * as ImagePicker from "expo-image-picker";
-import { fetch as expoFetch } from "expo/fetch";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/lib/auth";
 import { supabase, supabasePublishableKey, supabaseUrl } from "@/lib/supabase";
+import { reportError } from "@/lib/errorReporting";
 import { useAjyal } from "@/hooks/useAjyal";
 import { useAiTutorAccess } from "@/hooks/useAiTutorAccess";
 import {
@@ -29,10 +30,13 @@ import {
   type VoiceQuestionHandler,
 } from "@/hooks/useContinuousVoiceConversation";
 import { EmptyState, Header, Icon, Screen } from "@/components/AjyalUI";
+import * as FileSystemLegacy from "expo-file-system/legacy";
 import { audioUploadDescriptor, createWebAudioUpload } from "@/lib/voiceAudioUpload";
+import VoiceModeScreen from "@/components/VoiceModeScreen";
 import { leaveTutorAfterVoiceCleanup } from "@/lib/tutorBackNavigation";
 import { shouldUseAiSpeechFallback } from "@/lib/aiAnswerAudio";
 import { speakAiAnswer } from "@/lib/speakAiAnswer";
+import { buildHomeworkQuestionPrompt } from "@/lib/homeworkPrompt";
 
 type Tab = "text" | "voice";
 type Message = { role: "user" | "assistant"; content: string; audio?: string | null };
@@ -113,6 +117,8 @@ async function edgeFunctionErrorMessage(
   return errorMessage(result.error, fallback);
 }
 
+const LIVE_VOICE_ENABLED = false;
+
 export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | "homework" } = {}) {
   const colors = useColors();
   const { user } = useAuth();
@@ -160,6 +166,12 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
   }, [handleTutorBack]));
 
   const [tab, setTab] = useState<Tab>("text");
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -317,36 +329,55 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
     if (leavingTutorRef.current || !supabase || role !== "student" || !hasAiTutorAccess) return null;
     setError(null);
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
+      const sessionData = await Promise.race([
+        supabase.auth.getSession().then((result) => result.data),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("voice tutor: getSession timed out after 8s")), 8000)),
+      ]);
       const accessToken = sessionData.session?.access_token;
       if (!accessToken || !supabasePublishableKey) {
         throw new Error("انتهت صلاحية الدخول. سجّل الدخول مرة أخرى.");
       }
 
-      const formData = new FormData();
+      const uploadUrl = `${supabaseUrl}/functions/v1/ai-support-transcribe`;
+      const uploadHeaders = {
+        Accept: "application/json",
+        Authorization: `Bearer ${accessToken}`,
+        apikey: supabasePublishableKey,
+      };
+      let uploadStatus = 0;
+      let rawBody = "";
+      const uploadTimeout = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("voice tutor: upload timed out after 45s")), 45000),
+      );
       if (Platform.OS === "web") {
+        const formData = new FormData();
         const webAudio = await createWebAudioUpload(uri);
         formData.append("audio", webAudio.blob, webAudio.name);
+        const response = await Promise.race([
+          globalThis.fetch(uploadUrl, { method: "POST", headers: uploadHeaders, body: formData }),
+          uploadTimeout,
+        ]);
+        uploadStatus = response.status;
+        rawBody = await response.text();
       } else {
+        // fetch + FormData file parts fail on this native runtime ("Unsupported
+        // FormDataPart implementation"), so the recording is uploaded natively.
         const descriptor = audioUploadDescriptor(uri);
-        // React Native's multipart adapter understands the URI descriptor.
-        // Using expo-file-system File here breaks on the current native runtime
-        // before the request is sent (`validatePath is not a function`).
-        formData.append("audio", { uri, ...descriptor } as unknown as Blob);
+        const result = await Promise.race([
+          FileSystemLegacy.uploadAsync(uploadUrl, uri, {
+            httpMethod: "POST",
+            uploadType: FileSystemLegacy.FileSystemUploadType.MULTIPART,
+            fieldName: "audio",
+            mimeType: descriptor.type,
+            headers: uploadHeaders,
+            sessionType: FileSystemLegacy.FileSystemSessionType.FOREGROUND,
+          }),
+          uploadTimeout,
+        ]);
+        uploadStatus = result.status;
+        rawBody = result.body ?? "";
       }
-
-      // Do not set Content-Type manually: expo/fetch adds the multipart boundary.
-      // Passing { uri, name, type } to functions.invoke loses the file on native.
-      const response = await expoFetch(`${supabaseUrl}/functions/v1/ai-support-transcribe`, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${accessToken}`,
-          apikey: supabasePublishableKey,
-        },
-        body: formData,
-      });
-      const rawBody = await response.text();
+      const uploadOk = uploadStatus >= 200 && uploadStatus < 300;
       let data: TranscriptionResponse | null = null;
       try {
         data = rawBody ? JSON.parse(rawBody) as TranscriptionResponse : null;
@@ -354,7 +385,7 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
         // Preserve the raw server response below when it is not JSON.
       }
       if (!context.isCurrent()) return null;
-      if (!response.ok || typeof data?.text !== "string" || !data.text.trim()) {
+      if (!uploadOk || typeof data?.text !== "string" || !data.text.trim()) {
         const serverMessage = typeof data?.error === "string"
           ? data.error
           : typeof data?.message === "string"
@@ -362,9 +393,9 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
             : rawBody.trim();
         if (serverMessage) throw new Error(serverMessage);
         throw new Error(
-          response.status === 401 || response.status === 403
+          uploadStatus === 401 || uploadStatus === 403
             ? "انتهت صلاحية الدخول أو لا يملك الحساب صلاحية استخدام المساعد الصوتي."
-            : response.status === 413
+            : uploadStatus === 413
               ? "التسجيل الصوتي كبير على خدمة المساعد."
               : "تعذر فهم التسجيل الصوتي.",
         );
@@ -372,6 +403,7 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
       if (!context.isCurrent()) return null;
       return await askTeacher(data.text, true);
     } catch (recordError) {
+      reportError(recordError, { step: "upload-or-ask" }, "voice");
       if (context.isCurrent() && !leavingTutorRef.current) {
         setError(errorMessage(recordError, "تعذر معالجة السؤال الصوتي."));
       }
@@ -385,6 +417,7 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
   };
 
   const startVoiceConversation = async () => {
+    if (!LIVE_VOICE_ENABLED) { setError("المحادثات الصوتية الحية متوقفة. استخدم نص + نطق."); return; }
     if (leavingTutorRef.current || role !== "student" || !hasAiTutorAccess || !aiEnabled) return;
     setError(null);
     await voiceConversation.start();
@@ -518,11 +551,14 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
   }
 
   return (
+    <KeyboardAvoidingView style={styles.keyboardRoot} behavior="padding" keyboardVerticalOffset={0} enabled={isTextChat}>
     <Screen
+      animateContent={!isTextChat}
       scroll={!isTextChat}
       contentStyle={isTextChat ? [styles.textScreenContent, { paddingBottom: Math.max(insets.bottom, 8) }] : undefined}
     >
       <Header
+        hideHeaderRow={isTextChat && keyboardVisible}
         onBack={handleTutorBack}
         eyebrow={isHomeworkMode ? "أداة عملية للتعلّم" : "مساعدة فورية أثناء التعلم"}
         title={isHomeworkMode ? "مساعد الواجبات البصري" : "مساعد التعلّم الذكي"}
@@ -530,7 +566,7 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
         onAvatar={() => router.push("/profile")}
       />
 
-      <View style={[styles.hero, { backgroundColor: colors.primary }]}>
+      {!(isTextChat && keyboardVisible) && <View style={[styles.hero, { backgroundColor: colors.primary }]}>
         <View style={[styles.heroIcon, { backgroundColor: colors.navySoft }]}>
           <Icon name="zap" size={25} color={colors.primary} />
         </View>
@@ -539,7 +575,7 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
           <Text style={[styles.heroTitle, { color: colors.primaryForeground }]}>{isHomeworkMode ? "حل واجبك بصورة واضحة" : "تعلّم بصوتك ونصك"}</Text>
           <Text style={[styles.heroBody, { color: colors.tint }]}>{isHomeworkMode ? "صوّر السؤال أو ارفعه، ثم احصل على خطوات الحل والقاعدة والنصيحة." : "اسأل مدرسك الذكي أو تحدث معه بالعربية بصوت طبيعي."}</Text>
         </View>
-      </View>
+      </View>}
 
       {!aiEnabled ? (
         <EmptyState icon="slash" title="المساعد غير متاح حالياً" body="سيعود مساعد التعلم عند تفعيله من إعدادات المنصة." />
@@ -548,7 +584,7 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
           {!isHomeworkMode ? (
             <>
           <View style={[styles.tabs, { backgroundColor: colors.muted }]}>
-            <Pressable
+            {LIVE_VOICE_ENABLED && <Pressable
               testID="ai-tab-voice"
               onPress={() => setTab("voice")}
               disabled={voiceConversation.isActive || voiceConversation.phase === "preparing"}
@@ -556,7 +592,7 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
             >
               <Icon name="mic" size={15} color={tab === "voice" ? colors.primary : colors.mutedForeground} />
               <Text style={[styles.tabText, { color: tab === "voice" ? colors.primary : colors.mutedForeground }]}>صوتي</Text>
-            </Pressable>
+            </Pressable>}
             <Pressable
               testID="ai-tab-text"
               onPress={() => setTab("text")}
@@ -568,9 +604,9 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
             </Pressable>
           </View>
 
-          {tab === "text" ? (
-            <KeyboardAvoidingView style={[styles.panel, isTextChat && styles.textPanel]} behavior="padding" keyboardVerticalOffset={0}>
-              <View style={[styles.panelHeader, { borderColor: colors.border }]}>
+          {!LIVE_VOICE_ENABLED || tab === "text" ? (
+            <View style={[styles.panel, isTextChat && styles.textPanel]}>
+              {!keyboardVisible && <View style={[styles.panelHeader, { borderColor: colors.border }]}>
                 <View style={[styles.panelHeaderIcon, { backgroundColor: colors.navySoft }]}>
                   <Icon name="message-circle" size={18} color={colors.primary} />
                 </View>
@@ -578,7 +614,7 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
                   <Text style={[styles.panelTitle, { color: colors.foreground }]}>محادثة نصية مع المدرس المساعد</Text>
                   <Text style={[styles.panelSubtitle, { color: colors.mutedForeground }]}>سأشرح لك بالعربية وأنطق الإجابة بصوت طبيعي.</Text>
                 </View>
-              </View>
+              </View>}
 
               <ScrollView
                 style={styles.messageScroller}
@@ -655,9 +691,41 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
                   />
                 </View>
               </View>
-            </KeyboardAvoidingView>
+            </View>
           ) : (
             <View style={[styles.voicePanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <VoiceModeScreen
+                visible={voiceConversation.isActive}
+                state={
+                  voiceConversation.muted
+                    ? "muted"
+                    : voiceConversation.phase === "speaking"
+                      ? "speaking"
+                      : voiceConversation.phase === "listening"
+                        ? "listening"
+                        : voiceConversation.phase === "transcribing" || sending
+                          ? "thinking"
+                          : "idle"
+                }
+                level={voiceConversation.level}
+                muted={voiceConversation.muted}
+                statusTitle={
+                  voiceConversation.muted
+                    ? "الميكروفون مكتوم"
+                    : voiceConversation.phase === "speaking"
+                      ? "المدرس الذكي يتحدث إليك…"
+                      : voiceConversation.phase === "listening"
+                        ? "أنا أستمع إليك…"
+                        : sending
+                          ? "جارٍ تجهيز الإجابة…"
+                          : voiceConversation.phase === "transcribing"
+                            ? "جارٍ فهم سؤالك…"
+                            : "جارٍ تجهيز الميكروفون…"
+                }
+                statusBody={error ?? (voiceConversation.muted ? "اضغط على الميكروفون لتكمل الحديث." : undefined)}
+                onToggleMute={() => voiceConversation.setMuted(!voiceConversation.muted)}
+                onEnd={() => void endVoiceConversation()}
+              />
               <View style={[styles.voiceOrb, { backgroundColor: voiceConversation.phase === "listening" ? colors.teal : voiceConversation.isActive ? colors.navySoft : colors.muted }]}>
                 {voiceConversation.phase === "listening"
                   ? <View style={[styles.recordingDot, { backgroundColor: colors.destructive }]} />
@@ -689,6 +757,16 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
                           : "يتم تشغيل الميكروفون للمحادثة."
                   : "اضغط على الميكروفون وتحدث مع مدرسك الذكي بصوتك."}
               </Text>
+              {voiceConversation.isActive && voiceConversation.phase === "listening" ? (
+                <Pressable
+                  testID="send-voice-now"
+                  onPress={voiceConversation.sendNow}
+                  style={[styles.voiceButton, { backgroundColor: colors.primary, marginBottom: 10 }]}
+                >
+                  <Icon name="send" size={18} color={colors.primaryForeground} />
+                  <Text style={[styles.voiceButtonText, { color: colors.primaryForeground }]}>إرسال الآن</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 testID="toggle-ai-recording"
                 onPress={() => voiceConversation.isActive
@@ -790,10 +868,12 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
 
       {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
     </Screen>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  keyboardRoot: { flex: 1, minHeight: 0 },
   hero: { minHeight: 148, borderRadius: 23, padding: 17, flexDirection: "row", alignItems: "center", marginBottom: 15 },
   textScreenContent: { paddingHorizontal: 18 },
   heroIcon: { width: 58, height: 58, borderRadius: 19, alignItems: "center", justifyContent: "center", marginLeft: 4 },

@@ -1,7 +1,7 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useColors } from '@/hooks/useColors';
 import { useAjyal } from '@/hooks/useAjyal';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
@@ -21,7 +21,8 @@ import { isAssignmentComplete } from '@/constants/localData';
 import { summarizePendingTeacherSubmissions } from '@/lib/teacherAssignmentTasks';
 import { DashboardActions, EmptyState, Header, Icon, IconName, LoadingBlock, Screen, SectionHeading, SessionCard, WelcomeBanner } from '@/components/AjyalUI';
 import TeacherInPersonCode from '@/components/TeacherInPersonCode';
-import { getListBookingRequestsQueryKey, getListMyAssignmentsQueryKey, useGetStudentDashboard, useGetTeacherDashboard, useListBookingRequests, useListMyAssignments } from '@workspace/api-client-react';
+import { getListBookingRequestsQueryKey, getListMyAssignmentsQueryKey, getListMyNotificationsQueryKey, getListMySessionsQueryKey, useGetStudentDashboard, useGetTeacherDashboard, useListBookingRequests, useListMyAssignments } from '@workspace/api-client-react';
+import { aggregateStudentBalance } from '@/lib/studentBalance';
 
 type TodayTask = {
   id: string;
@@ -38,6 +39,7 @@ export default function HomeScreen() {
   const isRTL = direction === 'rtl';
   const { role, profile, isLoading, isAuthenticated, roleResolved } = useAjyal();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const isTeacher = role === 'teacher';
   const canLoadRoleData = isAuthenticated && roleResolved;
   const earningsMonth = new Date().toISOString().slice(0, 7);
@@ -128,12 +130,32 @@ export default function HomeScreen() {
   });
   const studentDashboardQuery = useGetStudentDashboard({
     query: {
-      queryKey: ['student-dashboard'],
+      queryKey: ['student-dashboard', user?.id],
       enabled: canLoadRoleData && !isTeacher,
       staleTime: 60_000,
-      refetchInterval: false,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
+      refetchInterval: canLoadRoleData && !isTeacher ? 60_000 : false,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
+    },
+  });
+  const studentBalanceQuery = useQuery({
+    queryKey: ['student-active-balance', user?.id],
+    enabled: canLoadRoleData && !isTeacher && Boolean(user?.id) && Boolean(supabase),
+    staleTime: 30_000,
+    refetchInterval: canLoadRoleData && !isTeacher ? 60_000 : false,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    queryFn: async () => {
+      if (!supabase || !user?.id) throw new Error('Student balance is unavailable.');
+      const { data, error } = await supabase
+        .from('user_subscriptions')
+        .select('is_active,remaining_minutes,sessions_remaining,subscription_plans(name_ar)')
+        .eq('user_id', user.id)
+        .eq('is_active', true)
+        .gt('remaining_minutes', 0)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return aggregateStudentBalance((data ?? []) as Array<Record<string, unknown>>);
     },
   });
   const assignmentsQuery = useListMyAssignments({
@@ -141,9 +163,9 @@ export default function HomeScreen() {
       queryKey: getListMyAssignmentsQueryKey(),
       enabled: canLoadRoleData,
       staleTime: 60_000,
-      refetchInterval: false,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
+      refetchInterval: canLoadRoleData ? 60_000 : false,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
     },
   });
   const teacherAssignmentIds = (assignmentsQuery.data ?? []).map((assignment) => assignment.id).filter(Boolean);
@@ -181,7 +203,11 @@ export default function HomeScreen() {
     if (canLoadRoleData && !isTeacher && profile?.id && supabase) {
       void unreadChatQuery.refetch();
     }
-  }, [canLoadRoleData, isTeacher, profile?.id, unreadChatQuery.refetch]));
+    if (canLoadRoleData && !isTeacher) {
+      void studentDashboardQuery.refetch();
+      void studentBalanceQuery.refetch();
+    }
+  }, [canLoadRoleData, isTeacher, profile?.id, studentBalanceQuery.refetch, studentDashboardQuery.refetch, unreadChatQuery.refetch]));
   useFocusEffect(useCallback(() => {
     const client = supabase;
     if (!client || !canLoadRoleData || !isTeacher || !profile?.id) return undefined;
@@ -247,6 +273,67 @@ export default function HomeScreen() {
       });
     };
   }, [assignmentsQuery.refetch, canLoadRoleData, incomingRequestsQuery.refetch, isTeacher, profile?.id, teacherDashboardQuery.refetch, teacherInPersonRequestsQuery.refetch, teacherSubmissionsQuery.refetch, teacherNetSummaryQuery.refetch, teacherAvailableBalanceQuery.refetch]));
+  useEffect(() => {
+    const client = supabase;
+    const studentId = profile?.id;
+    if (!client || !canLoadRoleData || isTeacher || !studentId) return undefined;
+
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const pendingRefreshes = new Set<'requests' | 'sessions' | 'notifications' | 'subscriptions' | 'learning'>();
+    const scheduleStudentRefresh = (kind: 'requests' | 'sessions' | 'notifications' | 'subscriptions' | 'learning') => {
+      pendingRefreshes.add(kind);
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        const refreshes = new Set(pendingRefreshes);
+        pendingRefreshes.clear();
+        const refreshDashboard = refreshes.has('requests')
+          || refreshes.has('sessions')
+          || refreshes.has('subscriptions')
+          || refreshes.has('learning');
+        if (refreshes.has('requests')) {
+          void queryClient.invalidateQueries({ queryKey: getListBookingRequestsQueryKey({ view: 'mine' }) });
+        }
+        if (refreshes.has('sessions')) {
+          void queryClient.invalidateQueries({ queryKey: getListMySessionsQueryKey({ view: 'upcoming' }) });
+          void queryClient.invalidateQueries({ queryKey: getListMySessionsQueryKey({ view: 'past' }) });
+        }
+        if (refreshes.has('notifications')) {
+          void queryClient.invalidateQueries({ queryKey: getListMyNotificationsQueryKey() });
+        }
+        if (refreshes.has('subscriptions')) {
+          void studentBalanceQuery.refetch();
+        }
+        if (refreshes.has('learning')) {
+          void queryClient.invalidateQueries({ queryKey: getListMyAssignmentsQueryKey() });
+        }
+        if (refreshDashboard) void studentDashboardQuery.refetch();
+      }, 120);
+    };
+    const topic = `student-home-live-lists-${studentId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let channel: ReturnType<typeof client.channel> | null = null;
+    try {
+      channel = client
+        .channel(topic)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'booking_requests', filter: `student_id=eq.${studentId}` }, () => scheduleStudentRefresh('requests'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings', filter: `student_id=eq.${studentId}` }, () => scheduleStudentRefresh('sessions'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, () => scheduleStudentRefresh('sessions'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${studentId}` }, () => scheduleStudentRefresh('notifications'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'user_subscriptions', filter: `user_id=eq.${studentId}` }, () => scheduleStudentRefresh('subscriptions'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'assignments' }, () => scheduleStudentRefresh('learning'))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'assignment_submissions', filter: `student_id=eq.${studentId}` }, () => scheduleStudentRefresh('learning'))
+        .subscribe((status) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            console.warn(`[student-home] Realtime channel ${status.toLowerCase()}; refresh-on-focus remains available.`);
+          }
+        });
+    } catch (error) {
+      console.warn('[student-home] Could not start realtime list updates:', error);
+    }
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      if (channel) void client.removeChannel(channel);
+    };
+  }, [assignmentsQuery.refetch, canLoadRoleData, isTeacher, profile?.id, queryClient, studentBalanceQuery.refetch, studentDashboardQuery.refetch, unreadChatQuery.refetch]);
   const assignments = assignmentsQuery.data ?? [];
   const pendingAssignments = assignments.filter((assignment) => !isAssignmentComplete(assignment));
   const teacherTaskSummary = summarizePendingTeacherSubmissions(
@@ -255,6 +342,11 @@ export default function HomeScreen() {
   );
   const teacherDashboard = teacherDashboardQuery.data;
   const studentDashboard = studentDashboardQuery.data;
+  const studentBalance = studentBalanceQuery.isSuccess
+    ? studentBalanceQuery.data
+    : studentDashboard?.balance ?? null;
+  const studentBalanceChecking = studentBalanceQuery.isLoading && !studentDashboard?.balance;
+  const studentBalanceError = studentBalanceQuery.isError && !studentDashboard?.balance;
   const incomingOpenRequests = incomingRequestsQuery.data
     ? countOpenBookingRequestGroups(incomingRequestsQuery.data)
     : 0;
@@ -391,7 +483,8 @@ export default function HomeScreen() {
       return;
     }
     const routes: Record<string, string> = {
-      'find-teacher': '/find-teacher',
+      'find-teacher': '/booking',
+      'in-person': '/in-person',
       subscriptions: '/subscriptions',
       'smart-teacher': '/smart-teacher',
       materials: '/materials',
@@ -419,7 +512,7 @@ export default function HomeScreen() {
       <DashboardActions
         role={role}
         onAction={openDashboardAction}
-        studentBalance={studentDashboard?.balance}
+        studentBalance={studentBalance}
         nextAssignment={pendingAssignments[0] ? { title: pendingAssignments[0].title, due: pendingAssignments[0].due } : null}
       />
 
@@ -493,11 +586,11 @@ export default function HomeScreen() {
                 <Text style={[styles.balanceLabel, { color: colors.tint, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('رصيدك التعليمي', 'Learning balance')}</Text>
                 <View style={[styles.balanceBadge, { backgroundColor: colors.primaryForeground }]}>
                   <View style={[styles.balanceBadgeDot, { backgroundColor: colors.teal }]} />
-                  <Text style={[styles.balanceBadgeText, { color: colors.primary }]}>{studentDashboard.balance ? t('نشط', 'Active') : t('غير نشط', 'Inactive')}</Text>
+                  <Text style={[styles.balanceBadgeText, { color: colors.primary }]}>{studentBalanceChecking ? t('جارٍ التحقق', 'Checking') : studentBalanceError ? t('تعذر التحقق', 'Unavailable') : studentBalance ? t('نشط', 'Active') : t('غير نشط', 'Inactive')}</Text>
                 </View>
               </View>
-              <Text style={[styles.balanceValue, { color: colors.primaryForeground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{studentDashboard.balance ? `${formatNumber(studentDashboard.balance.remainingMinutes)} ${t('دقيقة متاحة', 'minutes available')}` : t('لا يوجد اشتراك نشط', 'No active plan')}</Text>
-              <Text style={[styles.balanceMeta, { color: colors.tint, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{studentDashboard.balance ? `${formatNumber(studentDashboard.balance.sessionsRemaining)} ${t('جلسة متبقية', 'sessions left')}${studentDashboard.balance.planName ? ` · ${studentDashboard.balance.planName}` : ''}` : t('استعرض الباقات المتاحة', 'View available plans')}</Text>
+              <Text style={[styles.balanceValue, { color: colors.primaryForeground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{studentBalanceChecking ? t('جارٍ التحقق من رصيدك…', 'Checking your balance…') : studentBalanceError ? t('تعذر تحميل الرصيد', 'Could not load balance') : studentBalance ? `${formatNumber(studentBalance.remainingMinutes)} ${t('دقيقة متاحة', 'minutes available')}` : t('لا يوجد اشتراك نشط', 'No active plan')}</Text>
+              <Text style={[styles.balanceMeta, { color: colors.tint, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{studentBalanceChecking ? t('نحدّث بيانات باقتك', 'Refreshing your plan') : studentBalanceError ? t('اسحب للتحديث أو أعد المحاولة', 'Refresh to try again') : studentBalance ? `${formatNumber(studentBalance.sessionsRemaining)} ${t('جلسة متبقية', 'sessions left')}${studentBalance.planName ? ` · ${studentBalance.planName}` : ''}` : t('استعرض الباقات المتاحة', 'View available plans')}</Text>
            </View>
            <View style={styles.balanceArrow}><Icon name={isRTL ? 'arrow-left' : 'arrow-right'} size={17} color={colors.tint} /></View>
         </Pressable>
