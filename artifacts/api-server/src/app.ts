@@ -27,7 +27,30 @@ app.use(
     },
   }),
 );
-app.use(cors({ credentials: true, origin: true }));
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://ajyalalmaerifa.com",
+  "https://www.ajyalalmaerifa.com",
+  "https://app.ajyalalmaerifa.com",
+  "https://api.ajyalalmaerifa.com",
+];
+const allowedOrigins = new Set(
+  (process.env.CORS_ALLOWED_ORIGINS?.split(",").map((value) => value.trim()).filter(Boolean) ?? DEFAULT_ALLOWED_ORIGINS),
+);
+// Browsers only: native app requests send no Origin header and are not affected.
+// Auth is a Bearer token, so cookies are not needed (credentials stay off).
+app.use(
+  cors({
+    credentials: false,
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.has(origin)) return callback(null, true);
+      if (process.env.NODE_ENV !== "production" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+  }),
+);
 app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
