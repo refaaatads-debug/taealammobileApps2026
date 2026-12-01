@@ -294,7 +294,7 @@ function ValueRow({ label, value }: { label: string; value: string }) {
   return <View style={[styles.valueRow, { borderBottomColor: colors.border }]}><Text style={[styles.value, { color: colors.foreground }]}>{value}</Text><Text style={[styles.label, { color: colors.mutedForeground }]}>{label}</Text></View>;
 }
 
-function PlanCard({ plan, onChoose, disabled }: { plan: Row; onChoose: () => void; disabled?: boolean }) {
+function PlanCard({ plan }: { plan: Row }) {
   const colors = useColors();
   const { t, direction, formatNumber } = useAppPreferences();
   const name = text(plan, "name_ar", "name", "title") ?? "باقة تعليمية";
@@ -317,7 +317,7 @@ function PlanCard({ plan, onChoose, disabled }: { plan: Row; onChoose: () => voi
       {sessions !== null ? <ValueRow label={t("عدد الجلسات", "Sessions")} value={`${formatNumber(sessions)} ${t("جلسة", "sessions")}`} /> : null}
       {duration !== null ? <ValueRow label={t("مدة الجلسة", "Session duration")} value={`${formatNumber(duration)} ${t("دقيقة", "min")}`} /> : null}
       {features.length ? <View style={styles.featureList}>{features.map((feature) => <View key={feature} style={styles.featureRow}><Icon name="check-circle" size={14} color={colors.teal} /><Text style={[styles.featureText, { color: colors.mutedForeground, writingDirection: direction }]}>{t(feature, feature === "مدرس ذكي AI" ? "AI tutor" : feature === "تسجيل الحصص" ? "Session recording" : feature === "أولوية الحجز" ? "Priority booking" : feature === "تقارير مفصلة" ? "Detailed reports" : feature === "دعم فني عبر الشات" ? "Chat support" : feature === "دعم فني عبر الشات والبريد" ? "Chat and email support" : feature === "دعم فني بأولوية" ? "Priority support" : feature)}</Text></View>)}</View> : null}
-      <Pressable disabled={disabled} onPress={onChoose} style={({ pressed }) => [styles.actionButton, { backgroundColor: disabled ? colors.muted : colors.primary }, pressed && styles.pressed]}><Text style={[styles.actionText, { color: colors.primaryForeground }]}>{disabled ? t("جارٍ التحضير…", "Preparing…") : t("اختيار الباقة", "Choose plan")}</Text><Icon name={direction === "rtl" ? "arrow-left" : "arrow-right"} size={15} color={colors.primaryForeground} /></Pressable>
+
     </View>
   );
 }
@@ -327,8 +327,6 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
   const { user } = useAuth();
   const { t, locale, direction, formatNumber } = useAppPreferences();
   const revision = useRealtimeRefresh(user?.id, ["user_subscriptions"]);
-  const [checkoutBusy, setCheckoutBusy] = useState(false);
-  const [promoCode, setPromoCode] = useState("");
   const [activeExpanded, setActiveExpanded] = useState(true);
   const [endedExpanded, setEndedExpanded] = useState(false);
   const [manageBusy, setManageBusy] = useState(false);
@@ -429,58 +427,7 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
   const usagePercent = aggregateTotalMinutes > 0 ? Math.min(100, (usedMinutes / aggregateTotalMinutes) * 100) : 0;
   const overallStatus = subscriptionStatus(active ?? null);
 
-  const checkout = async (plan: Row) => {
-    if (!supabase) return;
-    const planId = plan.id === null || plan.id === undefined ? null : String(plan.id);
-    if (!planId) return;
-    const price = number(plan, "price") ?? 0;
-    if (!query.data?.profileComplete) {
-      Alert.alert(
-        "أكمل بياناتك أولاً",
-        "تحتاج المنصة إلى الاسم ورقم الجوال والمرحلة الدراسية قبل بدء الاشتراك.",
-        [
-          { text: "لاحقاً", style: "cancel" },
-          {
-            text: "فتح الملف",
-            onPress: () => {
-              void Linking.openURL("https://ajyalalmaerifa.com/complete-profile?redirect=%2Fpricing").catch(() => undefined);
-            },
-          },
-        ],
-      );
-      return;
-    }
-    if (price <= 0 && query.data?.freeTrialUsed) {
-      Alert.alert("الباقة المجانية مستخدمة", "لا يمكن تفعيل الباقة المجانية أكثر من مرة.");
-      return;
-    }
-    setCheckoutBusy(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("create-checkout", {
-        body: {
-          plan_id: planId,
-          success_url: "https://ajyalalmaerifa.com/payment-success",
-          cancel_url: "https://ajyalalmaerifa.com/pricing?payment=cancelled",
-          promo_code: promoCode.trim() || undefined,
-        },
-      });
-      if (error) throw error;
-      if (data && typeof data.error === "string") throw new Error(data.error);
-      if (data && data.free === true && data.activated === true) {
-        Alert.alert("تم تفعيل الباقة", "تمت إضافة الباقة المجانية إلى حسابك.");
-        await query.reload();
-        router.replace("/(tabs)");
-        return;
-      }
-      const url = data && typeof data.url === "string" ? data.url : null;
-      if (!url) throw new Error("لم تُرجع المنصة رابط الدفع");
-      await Linking.openURL(url);
-    } catch (error) {
-      Alert.alert("تعذر بدء الاشتراك", error instanceof Error ? error.message : "تحقق من اتصالك وحاول مرة أخرى.");
-    } finally {
-      setCheckoutBusy(false);
-    }
-  };
+
 
   const autoRenewOn = active ? boolean(active, "auto_renew") !== false : false;
 
@@ -582,22 +529,10 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
           </Pressable>
         </View>
       ) : null}
-      {!detail ? (
-        <View style={[styles.promoCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.promoLabel, { color: colors.foreground, writingDirection: direction }]}>{t("لديك رمز ترويجي؟", "Have a promo code?")}</Text>
-          <TextInput
-            value={promoCode}
-            onChangeText={setPromoCode}
-            placeholder={t("أدخل الرمز اختيارياً", "Enter code (optional)")}
-            placeholderTextColor={colors.mutedForeground}
-            autoCapitalize="characters"
-            style={[styles.promoInput, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background }]}
-          />
-        </View>
-      ) : null}
+
       <SectionHeading title={detail ? t("السجل المرتبط", "Linked history") : t("الباقات المتاحة", "Available plans")} />
       <StateBlock loading={query.loading} error={query.error} empty={detail ? !query.data?.subscriptions.length : !query.data?.plans.length} onRetry={query.reload} />
-      {!query.loading && !query.error && !detail ? query.data?.plans.map((plan) => <PlanCard key={String(plan.id)} plan={plan} disabled={checkoutBusy} onChoose={() => { void checkout(plan); }} />) : null}
+      {!query.loading && !query.error && !detail ? query.data?.plans.map((plan) => <PlanCard key={String(plan.id)} plan={plan} />) : null}
       {!query.loading && !query.error && detail ? (
         <View style={styles.subscriptionSections}>
           <SubscriptionSection title={t("الباقات النشطة", "Active plans")} count={activeRows.length} expanded={activeExpanded} onToggle={() => setActiveExpanded((value) => !value)}>

@@ -37,7 +37,7 @@ const teacherItems: MenuItem[] = [
   { icon: 'clipboard', title: 'الواجبات والمراجعة', body: 'راجع تسليمات الطلاب واعتمد النتائج', route: '/assignments', tone: 'gold' },
   { icon: 'book-open', title: 'المواد التعليمية', body: 'راجع تسجيلات الجلسات المرتبطة بطلابك', route: '/teacher-materials', tone: 'navy' },
   { icon: 'dollar-sign', title: 'سحب الأرباح', body: 'الرصيد المتاح وطلبات السحب السابقة', route: '/teacher-withdrawals', tone: 'teal' },
-  { icon: 'phone', title: 'محفظة الاتصال', body: 'شحن الرصيد وسجل المكالمات الهاتفية', route: '/call-wallet', tone: 'navy' },
+  { icon: 'phone', title: 'محفظة الاتصال', body: 'رصيد المحفظة وسجل المكالمات الهاتفية', route: '/call-wallet', tone: 'navy' },
 ];
 
 const menuTranslations: Record<string, string> = {
@@ -65,7 +65,7 @@ const menuTranslations: Record<string, string> = {
   'سحب الأرباح': 'Withdraw earnings',
   'الرصيد المتاح وطلبات السحب السابقة': 'Available balance and past withdrawal requests',
   'محفظة الاتصال': 'Call wallet',
-  'شحن الرصيد وسجل المكالمات الهاتفية': 'Top up your balance and review phone calls',
+  'رصيد المحفظة وسجل المكالمات الهاتفية': 'Your wallet balance and phone call history',
   'الطلاب': 'Students',
   'تابع طلابك وابدأ محادثة أو مكالمة': 'Track students and start a chat or call',
   'الواجبات والمراجعة': 'Assignments and review',

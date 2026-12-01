@@ -160,6 +160,38 @@ function RootLayoutNav() {
     }
   }, [homeReady, isAuthenticated, isPasswordRecovery, pathname]);
 
+  // Server enforces profile completion (name, phone, stage) for subscribing
+  // and booking; send incomplete students to the profile tab instead of
+  // letting them hit PROFILE_INCOMPLETE errors.
+  const PROFILE_GATE_PATHS = ['/profile', '/settings', '/support', '/live-session', '/reset-password'];
+  useEffect(() => {
+    if (!isAuthenticated || authLoading || profileLoading || !roleResolved) return;
+    if (role !== 'student') return;
+    if (PROFILE_GATE_PATHS.some((allowed) => pathname.startsWith(allowed))) return;
+    const client = supabase;
+    const userId = user?.id;
+    if (!client || !userId) return;
+    let mounted = true;
+    void client
+      .from('profiles')
+      .select('full_name, phone, teaching_stage')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!mounted) return;
+        const complete = Boolean(
+          data &&
+          String(data.full_name ?? '').trim().length >= 2 &&
+          String(data.phone ?? '').trim().length >= 8 &&
+          String((data as { teaching_stage?: string | null }).teaching_stage ?? '').trim().length > 0,
+        );
+        if (!complete) router.replace('/(tabs)/profile' as never);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isAuthenticated, authLoading, profileLoading, roleResolved, role, pathname, user?.id]);
+
   // Keep this listener at the app shell level so a student is not required to
   // remain on the bookings tab while waiting for the teacher to start from the
   // computer. The booking status and sessions.started_at lifecycle row are

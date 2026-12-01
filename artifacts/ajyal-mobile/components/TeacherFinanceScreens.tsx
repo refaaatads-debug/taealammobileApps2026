@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { EmptyState, Header, Icon, Screen, SectionHeading } from "@/components/AjyalUI";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/lib/auth";
@@ -245,13 +245,10 @@ export function CallWalletScreen() {
   const colors = useColors();
   const { user } = useAuth();
   const { profile, role } = useAjyal();
-  const params = useLocalSearchParams<{ topup?: string; session_id?: string }>();
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [balance, setBalance] = useState(0);
   const [logs, setLogs] = useState<Row[]>([]);
-  const [amount, setAmount] = useState("50");
 
   const load = useCallback(async () => {
     if (!supabase || !user || role !== "teacher") return;
@@ -272,36 +269,9 @@ export function CallWalletScreen() {
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  useEffect(() => {
-    if (!supabase || params.topup !== "success" || !params.session_id) return;
-    void (async () => {
-      const result = await supabase.functions.invoke("wallet-topup-verify", { body: { sessionId: params.session_id } });
-      if (result.error || !result.data?.success) Alert.alert("تعذر تأكيد الشحن", errorMessage(result.error, "حاول إعادة فتح المحفظة."));
-      else {
-        Alert.alert("تم شحن الرصيد", result.data.alreadyCredited ? "تم تأكيد هذا الشحن مسبقاً." : `تمت إضافة ${money(numeric(result.data.credited))}.`);
-        await load();
-      }
-    })();
-  }, [load, params.session_id, params.topup]);
 
-  const topup = async () => {
-    if (!supabase || busy) return;
-    const value = Number(amount);
-    if (!Number.isFinite(value) || value < 10 || value > 5000) {
-      Alert.alert("مبلغ غير صالح", "أدخل مبلغاً بين 10 و5000 ريال.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await supabase.functions.invoke("wallet-topup", { body: { amount: value } });
-      if (result.error || typeof result.data?.url !== "string") throw result.error ?? new Error(result.data?.error ?? "تعذر فتح الدفع");
-      await Linking.openURL(result.data.url);
-    } catch (problem) {
-      Alert.alert("تعذر فتح الدفع", errorMessage(problem, "حاول مرة أخرى."));
-    } finally {
-      setBusy(false);
-    }
-  };
+
+
 
   if (role !== "teacher") {
     return <Screen><Header title="محفظة الاتصال" onBack={() => router.back()} avatarText={profile?.displayName?.slice(0, 1)} /><EmptyState icon="shield" title="هذا القسم للمعلم" body="محفظة الاتصال متاحة لحسابات المعلمين فقط." /></Screen>;
@@ -318,14 +288,7 @@ export function CallWalletScreen() {
             <Text style={[styles.walletAmount, { color: colors.primary }]}>{money(balance)}</Text>
             <Text style={[styles.hint, { color: colors.mutedForeground }]}>سعر الدقيقة للمكالمات الهاتفية: 0.30 ريال</Text>
           </View>
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.cardTitle, { color: colors.foreground }]}>شحن الرصيد</Text>
-            <View style={styles.presetRow}>{[20, 50, 100, 200].map((value) => <Pressable key={value} onPress={() => setAmount(String(value))} style={[styles.preset, { borderColor: amount === String(value) ? colors.primary : colors.border, backgroundColor: amount === String(value) ? colors.navySoft : colors.background }]}><Text style={[styles.presetText, { color: amount === String(value) ? colors.primary : colors.foreground }]}>{value}</Text></Pressable>)}</View>
-            <TextInput keyboardType="decimal-pad" value={amount} onChangeText={setAmount} textAlign="right" placeholder="المبلغ بالريال" placeholderTextColor={colors.mutedForeground} style={[styles.input, { color: colors.foreground, borderColor: colors.border }]} />
-            <Pressable testID="wallet-topup" disabled={busy} onPress={() => void topup()} style={[styles.primaryButton, { backgroundColor: busy ? colors.muted : colors.primary }]}>
-              {busy ? <ActivityIndicator color={colors.primaryForeground} /> : <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>شحن عبر Stripe</Text>}
-            </Pressable>
-          </View>
+
           <SectionHeading title="سجل المكالمات" />
           {!logs.length ? <EmptyState icon="phone" title="لا توجد مكالمات بعد" body="ستظهر المكالمات الهاتفية وتكلفتها هنا." /> : logs.map((row) => {
             const phone = typeof row.student_phone === "string" ? `••••${row.student_phone.slice(-4)}` : "—";
