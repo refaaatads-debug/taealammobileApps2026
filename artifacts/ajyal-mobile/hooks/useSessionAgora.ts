@@ -5,7 +5,7 @@ import { requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio'
 import { supabase } from '@/lib/supabase';
 import { AGORA_DISCONNECTED_WATCHDOG_MS, agoraRejoinDelayMs, agoraRejoinExhausted } from '@/lib/sessionAgoraRejoin';
 import { MOBILE_AGORA_SESSION_PUBLISH_OPTIONS } from '@/lib/sessionMediaPolicy';
-import { mapAgoraConnectionEvent } from '@/lib/sessionAgoraConnectionState';
+import { mapAgoraConnectionEvent, stateAfterOwnLinkConnected } from '@/lib/sessionAgoraConnectionState';
 import { logSessionEvent } from '@/lib/sessionTelemetry';
 import { parseSessionTransport, type AgoraTransport } from '@/lib/sessionTransport';
 import { invokeSessionTransportToken } from '@/lib/sessionTransportToken';
@@ -320,7 +320,10 @@ export function useSessionAgora({
     const agora = await import('react-native-agora');
     const engine = agora.createAgoraRtcEngine();
     agoraEngineRef.current = engine;
-    setAgoraSurfaceView(() => agora.RtcSurfaceView);
+    // Android: a SurfaceView ignores parent clipping (rounded corners / overflow hidden) and
+    // scrolling, so the inline card showed black while the fullscreen Modal worked. A TextureView
+    // renders like a normal view inside those parents. iOS keeps the default view.
+    setAgoraSurfaceView(() => (Platform.OS === 'android' && (agora as any).RtcTextureView ? (agora as any).RtcTextureView : agora.RtcSurfaceView));
     engine.initialize({
       appId: transport.appId,
       channelProfile: agora.ChannelProfileType.ChannelProfileCommunication,
@@ -332,7 +335,12 @@ export function useSessionAgora({
     engine.setClientRole(agora.ClientRoleType.ClientRoleBroadcaster);
     engine.setEnableSpeakerphone(speakerEnabledRef.current);
     engine.registerEventHandler({
-      onJoinChannelSuccess: () => setConnectionState(mapAgoraConnectionEvent('joined-channel')),
+      onJoinChannelSuccess: () => {
+        // Agora resets the audio route when the channel is joined; re-apply the chosen route
+        // (speaker by default) so the teacher's voice is not stuck on the quiet earpiece.
+        try { engine.setEnableSpeakerphone(speakerEnabledRef.current); } catch { /* route stays as is */ }
+        setConnectionState(stateAfterOwnLinkConnected(agoraRemoteUidRef.current !== null));
+      },
       onConnectionStateChanged: (_connection: unknown, state: number, reason: number) => {
         if (state === agora.ConnectionStateType.ConnectionStateConnected) {
           clearNativeDisconnectWatchdog();
@@ -340,7 +348,7 @@ export function useSessionAgora({
             reportSessionEvent('session_agora_rejoin_success', { platform: Platform.OS });
             resetRejoinState();
           }
-          setConnectionState(mapAgoraConnectionEvent('joined-channel'));
+          setConnectionState(stateAfterOwnLinkConnected(agoraRemoteUidRef.current !== null));
         } else if (
           state === agora.ConnectionStateType.ConnectionStateConnecting
           || state === agora.ConnectionStateType.ConnectionStateReconnecting
@@ -371,18 +379,9 @@ export function useSessionAgora({
       },
       onRemoteAudioStateChanged: (_connection: unknown, uid: number, state: number) => {
         if (agoraRemoteUidRef.current !== uid) return;
-        if (state === agora.RemoteAudioState.RemoteAudioStateDecoding) {
-          setConnectionState(mapAgoraConnectionEvent('remote-audio-playing'));
-        } else if (state === agora.RemoteAudioState.RemoteAudioStateStarting) {
-          setConnectionState(mapAgoraConnectionEvent('remote-audio-starting'));
-        } else if (state === agora.RemoteAudioState.RemoteAudioStateFailed) {
-          setConnectionState(mapAgoraConnectionEvent('error'));
+        // Audio state never changes the connection state (a muted teacher is still present).
+        if (state === agora.RemoteAudioState.RemoteAudioStateFailed) {
           setError('انضم الطرف الآخر، لكن تعذر تشغيل صوته.');
-        } else if (
-          state === agora.RemoteAudioState.RemoteAudioStateStopped
-          || state === agora.RemoteAudioState.RemoteAudioStateFrozen
-        ) {
-          setConnectionState(mapAgoraConnectionEvent('remote-audio-interrupted'));
         }
       },
       onUserOffline: (_connection: unknown, uid: number) => {
