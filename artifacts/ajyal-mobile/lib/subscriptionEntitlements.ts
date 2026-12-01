@@ -52,10 +52,9 @@ export function isSubscriptionActive(subscription: SubscriptionRow, nowMs = Date
   if (booleanValue(subscription, "is_active") !== true) return false;
   if ((numberValue(subscription, "remaining_minutes", "remainingMinutes") ?? 0) <= 0) return false;
 
-  const endsAt = stringValue(subscription, "ends_at", "endsAt");
-  if (!endsAt) return true;
-  const endsAtMs = new Date(endsAt).getTime();
-  return Number.isFinite(endsAtMs) && endsAtMs > nowMs;
+  // A package stays valid until its minutes reach zero, never by date.
+  void nowMs;
+  return true;
 }
 
 export function hasAiTutorEntitlement(subscriptions: SubscriptionRow[], plans: SubscriptionRow[], nowMs = Date.now()): boolean {

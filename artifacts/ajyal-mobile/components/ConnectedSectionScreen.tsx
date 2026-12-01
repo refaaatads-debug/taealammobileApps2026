@@ -123,11 +123,8 @@ function planFeatures(plan: Row): string[] {
 function subscriptionStatus(row: Row | null): "فعال" | "منتهي" | "موقوف" | "غير مشترك" {
   if (!row) return "غير مشترك";
   if (isSubscriptionActive(row)) return "فعال";
-  const endsAt = text(row, "ends_at");
-  const endsAtMs = endsAt ? new Date(endsAt).getTime() : Number.NaN;
-  const hasExpired = Boolean(endsAt) && (!Number.isFinite(endsAtMs) || endsAtMs <= Date.now());
   const depleted = (number(row, "remaining_minutes") ?? 0) <= 0;
-  if (hasExpired || depleted) return "منتهي";
+  if (depleted) return "منتهي";
   if (boolean(row, "is_active") === false) return "موقوف";
   return "غير مشترك";
 }
@@ -531,7 +528,7 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
       </View>
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
          <View style={styles.cardTop}><Text style={[styles.cardTitle, { color: colors.foreground, writingDirection: direction }]}>{activePlan ? text(activePlan, "name", "name_en", "name_ar") ?? t("الاشتراك الحالي", "Current plan") : t("لا يوجد اشتراك فعال", "No active plan")}</Text><Text style={[styles.badge, statusStyle(overallStatus, colors)]}>{t(overallStatus, overallStatus === "فعال" ? "Active" : overallStatus === "منتهي" ? "Ended" : overallStatus === "موقوف" ? "Paused" : "Not subscribed")}</Text></View>
-         {activeRows.length ? <><ValueRow label={t("الجلسات المتبقية", "Sessions remaining")} value={`${formatNumber(aggregateRemainingSessions)} ${t("جلسة", "sessions")}`} /><ValueRow label={t("الدقائق المتبقية", "Minutes remaining")} value={`${formatNumber(aggregateRemainingMinutes)} ${t("دقيقة", "min")}`} /><ValueRow label={t("تاريخ البداية", "Start date")} value={dateLabel(text(active, "starts_at", "created_at"), locale)} /><ValueRow label={t("تاريخ الانتهاء", "End date")} value={dateLabel(text(active, "ends_at"), locale)} /></> : <Text style={[styles.cardBody, { color: colors.mutedForeground, writingDirection: direction }]}>{t("يمكنك اختيار إحدى الباقات المتاحة للبدء في حجز الجلسات.", "Choose one of the available plans to start booking sessions.")}</Text>}
+         {activeRows.length ? <><ValueRow label={t("الجلسات المتبقية", "Sessions remaining")} value={`${formatNumber(aggregateRemainingSessions)} ${t("جلسة", "sessions")}`} /><ValueRow label={t("الدقائق المتبقية", "Minutes remaining")} value={`${formatNumber(aggregateRemainingMinutes)} ${t("دقيقة", "min")}`} /><ValueRow label={t("تاريخ البداية", "Start date")} value={dateLabel(text(active, "starts_at", "created_at"), locale)} /></> : <Text style={[styles.cardBody, { color: colors.mutedForeground, writingDirection: direction }]}>{t("يمكنك اختيار إحدى الباقات المتاحة للبدء في حجز الجلسات.", "Choose one of the available plans to start booking sessions.")}</Text>}
       </View>
       {detail && query.data && activeRows.length ? (
         <View style={[styles.usageCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -672,7 +669,6 @@ function SubscriptionRow({ subscription, plan, locale, t, formatNumber }: {
     <ValueRow label={t("الجلسات المتبقية", "Sessions remaining")} value={`${formatNumber(number(subscription, "sessions_remaining") ?? 0)} ${t("جلسة", "sessions")}`} />
     <ValueRow label={t("الدقائق المتبقية", "Minutes remaining")} value={`${formatNumber(number(subscription, "remaining_minutes") ?? 0)} ${t("دقيقة", "min")}`} />
     <ValueRow label={t("تاريخ البداية", "Start date")} value={dateLabel(text(subscription, "starts_at", "created_at"), locale)} />
-    <ValueRow label={t("تاريخ الانتهاء", "End date")} value={dateLabel(text(subscription, "ends_at"), locale)} />
   </View>;
 }
 
