@@ -26,7 +26,7 @@ const notificationItems: MenuItem[] = [
 
 const studentItems: MenuItem[] = [
   { icon: 'credit-card', title: 'رصيد الباقة', body: 'تفاصيل الباقة والاستهلاك الفعلي', route: '/subscription', tone: 'teal' },
-  { icon: 'file-text', title: 'الفواتير', body: 'راجع سجل عمليات الدفع', route: '/invoices', tone: 'gold' },
+  { icon: 'file-text', title: 'الفواتير', body: 'راجع السجل', route: '/invoices', tone: 'gold' },
   { icon: 'camera', title: 'مساعد الواجبات البصري', body: 'صوّر واجبك واحصل على شرح خطوة بخطوة', route: '/homework-solver', tone: 'teal' },
   { icon: 'book-open', title: 'المواد التعليمية', body: 'شاهد تسجيلات الجلسات والمواد المرتبطة بها', route: '/materials', tone: 'navy' },
   { icon: 'help-circle', title: 'مركز المساعدة', body: 'اسأل عن دروسك وواجباتك وتقدمك', route: '/help-center', tone: 'teal' },
@@ -64,7 +64,7 @@ const menuTranslations: Record<string, string> = {
   'شاهد تسجيلات الجلسات والمواد المرتبطة بها': 'Watch session recordings and related materials',
   'راجع تسجيلات الجلسات المرتبطة بطلابك': 'Review session recordings linked to your students',
   'الفواتير': 'Invoices',
-  'راجع سجل عمليات الدفع': 'Review your payment history',
+  'راجع السجل': 'Review your history',
   'سحب الأرباح': 'Withdraw earnings',
   'الرصيد المتاح وطلبات السحب السابقة': 'Available balance and past withdrawal requests',
   'محفظة الاتصال': 'Call wallet',

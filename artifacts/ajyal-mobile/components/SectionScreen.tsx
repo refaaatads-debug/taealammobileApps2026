@@ -67,7 +67,7 @@ const specs: Record<SectionKey, SectionSpec> = {
     emptyBody: 'ستظهر تفاصيل باقتك ورصيدك فور مزامنتها من المنصة.',
     actions: [
       { icon: 'award', title: 'الباقة الحالية', body: 'تفاصيل الخطة والجلسات المتبقية.', route: '/subscription' },
-      { icon: 'file-text', title: 'الفواتير', body: 'راجع سجل عمليات الدفع.', route: '/invoices' },
+      { icon: 'file-text', title: 'الفواتير', body: 'راجع سجلك.', route: '/invoices' },
       { icon: 'calendar', title: 'استخدم رصيدك', body: 'احجز جلسة جديدة من الحجوزات.', route: '/booking' },
     ],
   },
@@ -171,7 +171,7 @@ const specs: Record<SectionKey, SectionSpec> = {
     emptyBody: 'عند ربط مركز الدعم بالمنصة ستظهر طلباتك وحالاتها هنا.',
     actions: [
       { icon: 'calendar', title: 'الجلسات والحجوزات', body: 'مساعدة في الموعد أو الإلغاء.', route: '/bookings' },
-      { icon: 'credit-card', title: 'الدفع والاشتراك', body: 'مساعدة في الباقات والفواتير.', route: '/subscriptions' },
+      { icon: 'credit-card', title: 'الاشتراكات', body: 'مساعدة في الباقات والسجل.', route: '/subscriptions' },
       { icon: 'user', title: 'الحساب', body: 'راجع بيانات الملف والإعدادات.', route: '/profile' },
     ],
   },
@@ -192,12 +192,12 @@ const specs: Record<SectionKey, SectionSpec> = {
   invoices: {
     eyebrow: 'سجل معاملاتك',
     title: 'الفواتير',
-    intro: 'احتفظ بسجل واضح لعمليات الدفع والاشتراكات.',
+    intro: 'احتفظ بسجل واضح لاشتراكاتك.',
     icon: 'file-text',
     tone: 'gold',
     listTitle: 'آخر الفواتير',
     emptyTitle: 'لا توجد فواتير متاحة',
-    emptyBody: 'ستظهر الفواتير بعد مزامنة عمليات الدفع من المنصة.',
+    emptyBody: 'ستظهر الفواتير بعد مزامنة بياناتك من المنصة.',
     actions: [
       { icon: 'award', title: 'تفاصيل الاشتراك', body: 'راجع الخطة المرتبطة بالفاتورة.', route: '/subscription' },
       { icon: 'help-circle', title: 'مشكلة في فاتورة', body: 'افتح مركز الدعم للمساعدة.', route: '/support' },
@@ -213,7 +213,7 @@ const specs: Record<SectionKey, SectionSpec> = {
     emptyTitle: 'لا توجد تفاصيل اشتراك',
     emptyBody: 'ستظهر الخطة والرصيد والتجديد من حساب المنصة المتصل.',
     actions: [
-      { icon: 'file-text', title: 'الفواتير', body: 'راجع سجل المدفوعات.', route: '/invoices' },
+      { icon: 'file-text', title: 'الفواتير', body: 'راجع السجل.', route: '/invoices' },
       { icon: 'calendar', title: 'حجز جلسة', body: 'استخدم رصيدك في جلسة جديدة.', route: '/booking' },
     ],
   },
