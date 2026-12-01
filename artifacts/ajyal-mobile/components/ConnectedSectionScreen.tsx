@@ -334,6 +334,7 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
   const [promoCode, setPromoCode] = useState("");
   const [activeExpanded, setActiveExpanded] = useState(true);
   const [endedExpanded, setEndedExpanded] = useState(false);
+  const [manageBusy, setManageBusy] = useState(false);
   const query = useRemoteData<{
     plans: Row[];
     subscriptions: Row[];
@@ -484,6 +485,42 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
     }
   };
 
+  const autoRenewOn = active ? boolean(active, "auto_renew") !== false : false;
+
+  const manageSubscription = (action: "cancel" | "resume") => {
+    if (!supabase || manageBusy) return;
+    const isCancel = action === "cancel";
+    Alert.alert(
+      isCancel ? t("إيقاف التجديد التلقائي؟", "Stop auto-renewal?") : t("تفعيل التجديد التلقائي؟", "Enable auto-renewal?"),
+      isCancel
+        ? t("لن يتم خصم أي مبلغ تلقائياً بعد الآن. ستبقى دقائقك المتبقية متاحة حتى استخدامها.", "No amount will be charged automatically. Your remaining minutes stay usable until consumed.")
+        : t("سيتم تفعيل التجديد التلقائي لباقتك.", "Auto-renewal will be enabled for your plan."),
+      [
+        { text: t("تراجع", "Back"), style: "cancel" },
+        {
+          text: isCancel ? t("نعم، إيقاف التجديد", "Yes, stop renewal") : t("نعم، تفعيل", "Yes, enable"),
+          style: isCancel ? "destructive" : "default",
+          onPress: () => {
+            void (async () => {
+              setManageBusy(true);
+              try {
+                const { data, error } = await supabase.functions.invoke("manage-subscription", { body: { action } });
+                if (error) throw error;
+                if (data && typeof data.error === "string") throw new Error(data.error);
+                Alert.alert(isCancel ? t("تم إيقاف التجديد التلقائي", "Auto-renewal stopped") : t("تم تفعيل التجديد التلقائي", "Auto-renewal enabled"));
+                await query.reload();
+              } catch (error) {
+                Alert.alert(t("تعذر تحديث الاشتراك", "Could not update subscription"), error instanceof Error ? error.message : t("حاول مرة أخرى.", "Try again."));
+              } finally {
+                setManageBusy(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <Screen>
       <SectionHeader eyebrow={detail ? t("تفاصيل خطتك", "Plan details") : t("خطتك التعليمية", "Your learning plan")} title={detail ? t("رصيد الباقة", "Plan balance") : t("الباقات والاشتراكات", "Plans and subscriptions")} avatarText={user?.email?.slice(0, 1)} />
@@ -522,6 +559,29 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
              <Text style={[styles.cardBody, { color: colors.mutedForeground, marginTop: 0 }]}>{formatNumber(Math.round(usagePercent))}% {t("مستخدم", "used")}</Text>
              <Text style={[styles.cardBody, { color: colors.mutedForeground, marginTop: 0 }]}>{t("الاستهلاك الفعلي بعد الجلسات المكتملة", "Actual usage after completed sessions")}</Text>
           </View>
+        </View>
+      ) : null}
+      {detail && activeRows.length ? (
+        <View style={[styles.promoCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.cardTop}>
+            <Text style={[styles.promoLabel, { color: colors.foreground, writingDirection: direction }]}>{t("إدارة الاشتراك", "Manage subscription")}</Text>
+            <Text style={[styles.badge, autoRenewOn ? { backgroundColor: colors.tealSoft, color: colors.teal } : { backgroundColor: colors.goldSoft, color: colors.accentForeground }]}>{autoRenewOn ? t("التجديد التلقائي مُفعّل", "Auto-renewal on") : t("التجديد متوقف", "Renewal stopped")}</Text>
+          </View>
+          <Text style={[styles.cardBody, { color: colors.mutedForeground, writingDirection: direction }]}>
+            {autoRenewOn
+              ? t("عند إيقاف التجديد لن يتم خصم أي مبلغ تلقائياً، وستبقى دقائقك المتبقية متاحة حتى استخدامها.", "If you stop renewal, no amount is charged automatically and your remaining minutes stay usable until consumed.")
+              : t("التجديد التلقائي متوقف. ستبقى دقائقك المتبقية متاحة حتى استخدامها، ويمكنك تجديد الباقة يدوياً في أي وقت.", "Auto-renewal is off. Your remaining minutes stay usable, and you can renew manually anytime.")}
+          </Text>
+          <Pressable
+            disabled={manageBusy}
+            onPress={() => manageSubscription(autoRenewOn ? "cancel" : "resume")}
+            style={({ pressed }) => [styles.actionButton, { backgroundColor: autoRenewOn ? colors.destructive : colors.primary, opacity: manageBusy ? 0.6 : 1 }, pressed && styles.pressed]}
+          >
+            <Text style={[styles.actionText, { color: colors.primaryForeground }]}>
+              {manageBusy ? t("جارٍ التحديث…", "Updating…") : autoRenewOn ? t("إيقاف التجديد التلقائي", "Stop auto-renewal") : t("إعادة تفعيل التجديد التلقائي", "Resume auto-renewal")}
+            </Text>
+            <Icon name={autoRenewOn ? "x-circle" : "refresh-cw"} size={15} color={colors.primaryForeground} />
+          </Pressable>
         </View>
       ) : null}
       {!detail ? (
