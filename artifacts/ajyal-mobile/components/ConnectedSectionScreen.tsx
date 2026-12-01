@@ -639,6 +639,7 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
       ) : null}
 
       <SectionHeading title={detail ? t("السجل المرتبط", "Linked history") : t("الباقات المتاحة", "Available plans")} />
+      {!detail ? <Text testID="plans-access-note" style={[styles.cardBody, { color: colors.mutedForeground, writingDirection: direction, textAlign: direction === "rtl" ? "right" : "left" }]}>{t("يتطلب الوصول إلى هذه الخدمة وجود اشتراك فعّال في منصة أجيال المعرفة. إذا كان لديك اشتراك قائم، فسيظهر تلقائيًا في حسابك", "Access to this service requires an active subscription on the Ajyal Al-Maerifa platform. If you already have one, it will appear in your account automatically.")}</Text> : null}
       <StateBlock loading={query.loading} error={query.error} empty={detail ? !query.data?.subscriptions.length : !query.data?.plans.length} onRetry={query.reload} />
       {!query.loading && !query.error && !detail ? query.data?.plans.map((plan) => <PlanCard key={String(plan.id)} plan={plan} />) : null}
       {!query.loading && !query.error && detail ? (

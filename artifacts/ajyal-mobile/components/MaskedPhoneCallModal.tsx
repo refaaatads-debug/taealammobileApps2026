@@ -100,7 +100,7 @@ export function MaskedPhoneCallModal({ visible, studentId, studentName, bookingI
             onChangeText={(value) => setMinutes(Math.min(60, Math.max(1, Number(value.replace(/\D/g, "")) || 1)))}
             style={[styles.input, copyStyle, { borderColor: colors.border }]} />
           <Text style={[styles.body, copyStyle]}>{t("المبلغ المحجوز", "Reserved amount")}: {required.toFixed(2)} {t("ريال، وتُسوّى التكلفة حسب المدة الفعلية.", "SAR. The final cost follows the actual duration.")}</Text>
-          {balance < required && <Text style={{ color: colors.destructive }}>{t("الرصيد غير كافٍ. اشحن محفظة المكالمات أولاً.", "Insufficient balance. Top up your call wallet first.")}</Text>}
+          {balance < required && <Text style={{ color: colors.destructive }}>{t("الرصيد غير كافٍ لإجراء هذه المكالمة.", "Insufficient balance for this call.")}</Text>}
           <Pressable testID="confirm-masked-phone-call" disabled={busy || !ownerId || balance < required} onPress={() => void start()}
             style={[styles.button, { backgroundColor: busy || !ownerId || balance < required ? colors.muted : colors.primary }]}>
             {busy ? <ActivityIndicator color={colors.primaryForeground} /> : <Text style={{ color: colors.primaryForeground }}>{t("تأكيد الاتصال المخفي", "Confirm masked call")}</Text>}
