@@ -488,7 +488,8 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
   const autoRenewOn = active ? boolean(active, "auto_renew") !== false : false;
 
   const manageSubscription = (action: "cancel" | "resume") => {
-    if (!supabase || manageBusy) return;
+    const sb = supabase;
+    if (!sb || manageBusy) return;
     const isCancel = action === "cancel";
     Alert.alert(
       isCancel ? t("إيقاف التجديد التلقائي؟", "Stop auto-renewal?") : t("تفعيل التجديد التلقائي؟", "Enable auto-renewal?"),
@@ -504,7 +505,7 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
             void (async () => {
               setManageBusy(true);
               try {
-                const { data, error } = await supabase.functions.invoke("manage-subscription", { body: { action } });
+                const { data, error } = await sb.functions.invoke("manage-subscription", { body: { action } });
                 if (error) throw error;
                 if (data && typeof data.error === "string") throw new Error(data.error);
                 Alert.alert(isCancel ? t("تم إيقاف التجديد التلقائي", "Auto-renewal stopped") : t("تم تفعيل التجديد التلقائي", "Auto-renewal enabled"));
