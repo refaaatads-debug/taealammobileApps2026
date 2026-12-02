@@ -183,11 +183,6 @@ export async function hasSupabaseTeacherProfile(accessToken: string, userId: str
   return rows.length > 0;
 }
 
-export async function hasSupabaseTeacherSignupHint(accessToken: string): Promise<boolean> {
-  const user = await getSupabaseUser(accessToken);
-  return user?.user_metadata?.role === "teacher";
-}
-
 export async function getSupabaseTeacherApproval(accessToken: string, userId: string): Promise<boolean | null> {
   const rows = await supabaseTable<{ is_approved?: unknown }>(accessToken, "teacher_profiles", {
     user_id: `eq.${userId}`,

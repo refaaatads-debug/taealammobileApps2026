@@ -4,7 +4,6 @@ import {
   getSupabaseProfile,
   getSupabaseRoles,
   hasSupabaseTeacherProfile,
-  hasSupabaseTeacherSignupHint,
   getSupabaseTeacherApproval,
   isSupabaseUserBanned,
   readBearerToken,
@@ -17,6 +16,19 @@ const PROFILE_CACHE_TTL_MS = 30_000;
 const PROFILE_SELECT = "user_id,full_name,avatar_url,teaching_stage";
 const profileCache = new Map<string, { expiresAt: number; value: unknown }>();
 const profileRequests = new Map<string, Promise<unknown>>();
+const PROFILE_CACHE_MAX_ENTRIES = 2000;
+
+function pruneProfileCache(now: number): void {
+  for (const [key, entry] of profileCache) {
+    if (entry.expiresAt <= now) profileCache.delete(key);
+  }
+  // Still over the cap: drop the oldest entries (Map keeps insertion order).
+  while (profileCache.size >= PROFILE_CACHE_MAX_ENTRIES) {
+    const oldest = profileCache.keys().next().value;
+    if (oldest === undefined) break;
+    profileCache.delete(oldest);
+  }
+}
 
 function profileCacheKey(userId: string): string {
   return userId;
@@ -36,16 +48,12 @@ async function loadProfileResponse(
   ]);
   if (!profile) return null;
 
-  // A teacher profile is the authoritative account surface for teacher
-  // onboarding. The Auth metadata hint only prevents a failed role handoff
-  // from silently opening a student session; approval is still required.
+  // A teacher_profiles row (or a teacher/admin role row) is the only source of
+  // the teacher role. Auth metadata (user_metadata.role) is user-editable at
+  // signup, so it is never trusted here. Approval is still required.
   let effectiveRoles = roles;
   if (!roles.includes("teacher") && !roles.includes("admin")) {
-    const [hasTeacherProfile, hasTeacherSignupHint] = await Promise.all([
-      hasSupabaseTeacherProfile(accessToken, userId),
-      hasSupabaseTeacherSignupHint(accessToken),
-    ]);
-    if (hasTeacherProfile || hasTeacherSignupHint) {
+    if (await hasSupabaseTeacherProfile(accessToken, userId)) {
       effectiveRoles = [...roles, "teacher"];
     }
   }
@@ -130,6 +138,7 @@ router.get("/me", async (req, res): Promise<void> => {
       res.status(404).json({ error: "Profile not found" });
       return;
     }
+    pruneProfileCache(Date.now());
     profileCache.set(cacheKey, { expiresAt: Date.now() + PROFILE_CACHE_TTL_MS, value });
     res.json(value);
   } finally {
