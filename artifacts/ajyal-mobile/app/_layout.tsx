@@ -240,6 +240,31 @@ function RootLayoutNav() {
     };
   }, [isAuthenticated, authLoading, profileLoading, roleResolved, role, pathname, user?.id]);
 
+  // Teachers must state male/female teacher once; send them to the profile
+  // tab until it is set. A query error (e.g. column not live yet) never gates.
+  useEffect(() => {
+    if (!isAuthenticated || authLoading || profileLoading || !roleResolved) return;
+    if (role !== 'teacher') return;
+    if (PROFILE_GATE_PATHS.some((allowed) => pathname.startsWith(allowed))) return;
+    const client = supabase;
+    const userId = user?.id;
+    if (!client || !userId) return;
+    let mounted = true;
+    void client
+      .from('teacher_profiles')
+      .select('gender')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!mounted || error || !data) return;
+        const value = (data as { gender?: string | null }).gender;
+        if (value !== 'male' && value !== 'female') router.replace('/(tabs)/profile' as never);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isAuthenticated, authLoading, profileLoading, roleResolved, role, pathname, user?.id]);
+
   // Keep this listener at the app shell level so a student is not required to
   // remain on the bookings tab while waiting for the teacher to start from the
   // computer. The booking status and sessions.started_at lifecycle row are

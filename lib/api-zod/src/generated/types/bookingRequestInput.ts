@@ -21,6 +21,7 @@ export interface BookingRequestInput {
      * @nullable
      */
   teachingStage?: string | null;
+  teacherGender?: 'male' | 'female' | null;
   startsAt: Date;
   /**
      * Whole minutes

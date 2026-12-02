@@ -142,6 +142,7 @@ router.get("/teachers", async (req, res): Promise<void> => {
         rating: remoteNumber(row, "avg_rating"),
         totalSessions: remoteNumber(row, "total_sessions"),
         teachingStages: normalizeStageList(row.teaching_stages),
+        gender: row.gender === "male" || row.gender === "female" ? row.gender : null,
         availableDays: remoteDays(row.available_days),
         availableFrom: typeof row.available_from === "string" ? row.available_from : null,
         availableTo: typeof row.available_to === "string" ? row.available_to : null,

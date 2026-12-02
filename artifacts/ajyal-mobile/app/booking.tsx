@@ -101,6 +101,7 @@ export default function BookingScreen() {
   };
   const [subject, setSubject] = useState('');
   const [teachingStage, setTeachingStage] = useState('');
+  const [teacherGender, setTeacherGender] = useState<'male' | 'female' | ''>('');
   const [durationMinutes, setDurationMinutes] = useState<number | null>(null);
   const [selectedDayOffset, setSelectedDayOffset] = useState(0);
   const [selectedSlots, setSelectedSlots] = useState<SelectedBookingSlot[]>([]);
@@ -196,8 +197,9 @@ export default function BookingScreen() {
     return openTeachers.filter((teacher) => (
       teacher.subjects?.includes(selectedSubject)
       && (!teachingStage || teacher.teachingStages?.includes(teachingStage))
+      && (!teacherGender || !teacher.gender || teacher.gender === teacherGender)
     ));
-  }, [openTeachers, subject, teachingStage]);
+  }, [openTeachers, subject, teachingStage, teacherGender]);
   const usesLegacyDirectTeacherFallback = Boolean(
     teacherId
       && directTeacherAvailabilityResolved
@@ -489,7 +491,7 @@ export default function BookingScreen() {
   const projectedRemainingMinutes = remainingMinutes === null
     ? null
     : Math.max(0, remainingMinutes - requestedMinutes);
-  const canSubmit = Boolean(subject.trim() && (teacherId || teachingStage) && hasSelectedAvailability && hasKnownTeacherSubject && selectedSlots.length > 0 && durationMinutes !== null && !subjectsLoading)
+  const canSubmit = Boolean(subject.trim() && (teacherId || (teachingStage && teacherGender)) && hasSelectedAvailability && hasKnownTeacherSubject && selectedSlots.length > 0 && durationMinutes !== null && !subjectsLoading)
     && remainingMinutes !== null
     && durationMinutes !== null
     && remainingMinutes >= requestedMinutes
@@ -511,6 +513,11 @@ export default function BookingScreen() {
     setSubject(value);
     setSelectedSlots([]);
   };
+  const chooseTeacherGender = (value: string) => {
+    setTeacherGender(value === 'معلمة' ? 'female' : value === 'معلم' ? 'male' : '');
+    setSelectedSlots([]);
+  };
+
   const chooseTeachingStage = (value: string) => {
     setTeachingStage(value);
     setSelectedSlots([]);
@@ -520,6 +527,10 @@ export default function BookingScreen() {
     setCreateError(null);
     if (!subject.trim() || (!teacherId && !teachingStage)) {
       Alert.alert('أكمل البيانات', 'اختر المرحلة الدراسية والمادة أولاً.');
+      return;
+    }
+    if (!teacherId && !teacherGender) {
+      Alert.alert('أكمل البيانات', 'اختر معلم أو معلمة أولاً.');
       return;
     }
     if (durationMinutes === null) {
@@ -546,6 +557,7 @@ export default function BookingScreen() {
       teacherId: teacherId || undefined,
       subject: subject.trim(),
       teachingStage: teachingStage || undefined,
+      teacherGender: !teacherId && teacherGender ? teacherGender : undefined,
     };
     if (selectedSlots.length === 1) {
       createMutation.mutate({
@@ -703,6 +715,14 @@ export default function BookingScreen() {
               options={[...TEACHING_STAGES]}
               onChange={chooseTeachingStage}
               testID="booking-stage-dropdown"
+            />
+            <OptionDropdown
+              label="المعلم أو المعلمة"
+              value={teacherGender === 'female' ? 'معلمة' : teacherGender === 'male' ? 'معلم' : ''}
+              placeholder="اختر معلم أو معلمة"
+              options={['معلم', 'معلمة']}
+              onChange={chooseTeacherGender}
+              testID="booking-teacher-gender-dropdown"
             />
          </> : null}
           <OptionDropdown

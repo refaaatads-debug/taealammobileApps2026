@@ -39,6 +39,7 @@ export interface TeacherSummary {
   /** @nullable */
   totalSessions?: number | null;
   teachingStages?: string[];
+  gender?: 'male' | 'female' | null;
   availableDays?: string[];
   /** @nullable */
   availableFrom?: string | null;
@@ -448,6 +449,7 @@ export interface BookingRequestInput {
      * @nullable
      */
   teachingStage?: string | null;
+  teacherGender?: 'male' | 'female' | null;
   startsAt: string;
   /**
      * Whole minutes
@@ -482,6 +484,7 @@ export interface BookingRequestGroupInput {
      * @nullable
      */
   teachingStage?: string | null;
+  teacherGender?: 'male' | 'female' | null;
   /**
      * @minItems 1
      * @maxItems 20

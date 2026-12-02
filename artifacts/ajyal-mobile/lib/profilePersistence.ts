@@ -19,6 +19,7 @@ export type ProfileFormValues = {
   iban: string;
   accountHolder: string;
   teachingStages: string[];
+  gender: "male" | "female" | "";
   selectedSubject: string | null;
 };
 
@@ -131,6 +132,7 @@ async function loadProfileDataOnce(
     iban: "",
     accountHolder: "",
     teachingStages: [],
+    gender: "",
     selectedSubject: null,
     subjects: [],
     certificates: [],
@@ -168,6 +170,7 @@ async function loadProfileDataOnce(
   data.teachingStages = Array.isArray(teacher.teaching_stages)
     ? teacher.teaching_stages.filter((item): item is string => typeof item === "string")
     : [];
+  data.gender = teacher.gender === "male" || teacher.gender === "female" ? teacher.gender : "";
   data.subjects = rows(subjectResult.data).flatMap((subject) => (
     typeof subject.id === "string" && typeof subject.name === "string"
       ? [{ id: subject.id, name: subject.name }]
@@ -219,6 +222,7 @@ export async function saveProfileData(
     iban: values.iban || null,
     account_holder_name: values.accountHolder || null,
     teaching_stages: values.teachingStages,
+    gender: values.gender || null,
   }).eq("id", teacherProfileId).select("id");
   throwIfError(teacherResult, "Could not save teacher details.");
 

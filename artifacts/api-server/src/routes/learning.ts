@@ -836,13 +836,14 @@ router.post("/booking-requests", async (req, res): Promise<void> => {
   } else {
     const eligibleTeacherRows = await supabaseTable<RemoteRow>(supabaseToken, "teacher_subjects", {
       subject_id: `eq.${subjectId}`,
-      select: "teacher_profiles!inner(user_id,is_approved,teaching_stages)",
+      select: "teacher_profiles!inner(user_id,is_approved,teaching_stages,gender)",
     });
     notificationTeacherIds = [...new Set(eligibleTeacherRows.flatMap((row) => {
       const teacherProfile = remoteNestedRow(row, "teacher_profiles");
       const teacherStages = normalizeStageList(teacherProfile?.teaching_stages);
       return teacherProfile?.is_approved === true
         && (!teachingStage || teacherStages.includes(teachingStage))
+        && (!input.teacherGender || !teacherProfile.gender || teacherProfile.gender === input.teacherGender)
         && typeof teacherProfile.user_id === "string"
         ? [teacherProfile.user_id]
         : [];
@@ -993,13 +994,14 @@ router.post("/booking-requests/group", async (req, res): Promise<void> => {
   } else {
     const eligibleTeacherRows = await supabaseTable<RemoteRow>(supabaseToken, "teacher_subjects", {
       subject_id: `eq.${subjectId}`,
-      select: "teacher_profiles!inner(user_id,is_approved,teaching_stages)",
+      select: "teacher_profiles!inner(user_id,is_approved,teaching_stages,gender)",
     });
     notificationTeacherIds = [...new Set(eligibleTeacherRows.flatMap((row) => {
       const teacherProfile = remoteNestedRow(row, "teacher_profiles");
       const teacherStages = normalizeStageList(teacherProfile?.teaching_stages);
       return teacherProfile?.is_approved === true
         && (!teachingStage || teacherStages.includes(teachingStage))
+        && (!input.teacherGender || !teacherProfile.gender || teacherProfile.gender === input.teacherGender)
         && typeof teacherProfile.user_id === "string"
         ? [teacherProfile.user_id]
         : [];

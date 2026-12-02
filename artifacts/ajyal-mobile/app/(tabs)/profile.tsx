@@ -174,6 +174,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
   const [iban, setIban] = useState("");
   const [accountHolder, setAccountHolder] = useState("");
   const [teachingStages, setTeachingStages] = useState<string[]>([]);
+  const [gender, setGender] = useState<"male" | "female" | "">("");
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [selectedSubject, setSelectedSubject] = useState<string | null>(null);
   const [certificates, setCertificates] = useState<Row[]>([]);
@@ -250,6 +251,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
       setIban(data.iban);
       setAccountHolder(data.accountHolder);
       setTeachingStages(data.teachingStages);
+      setGender(data.gender);
       setSelectedSubject(data.selectedSubject);
       setSubjects(data.subjects);
       setCertificates(data.certificates);
@@ -295,6 +297,10 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
        Alert.alert(t("الاسم مطلوب", "Name required"), t("أدخل الاسم الكامل قبل الحفظ.", "Enter your full name before saving."));
       return;
     }
+    if (teacher && !gender) {
+      Alert.alert(t("الحقل مطلوب", "Required field"), t("اختر معلم أو معلمة قبل الحفظ.", "Choose male or female teacher before saving."));
+      return;
+    }
     setProfileSaveError(null);
     setProfileRefreshError(null);
     setSaving(true);
@@ -321,6 +327,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
           iban,
           accountHolder,
           teachingStages,
+          gender,
           selectedSubject,
         },
       );
@@ -562,6 +569,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
                <View style={styles.pair}><View style={styles.half}><Field testID="teacher-available-to" label={t("متاح إلى", "Available until")} value={availableTo} onChangeText={setAvailableTo} placeholder="20:00" /></View><View style={styles.half}><Field testID="teacher-available-from" label={t("متاح من", "Available from")} value={availableFrom} onChangeText={setAvailableFrom} placeholder="08:00" /></View></View>
                 <ChoiceGroup testID="teacher-available-days" label={t("أيام التوفر الأسبوعية", "Weekly availability")} options={WEEK_DAYS.map((day) => t(day.ar, day.en))} selected={WEEK_DAYS.filter((day) => availableDays.includes(day.key)).map((day) => t(day.ar, day.en))} onToggle={(label) => { const day = WEEK_DAYS.find((item) => t(item.ar, item.en) === label); if (day) setAvailableDays((current) => current.includes(day.key) ? current.filter((value) => value !== day.key) : [...current, day.key]); }} />
                <ChoiceGroup testID="teacher-subject" label={t("التخصص (اختر تخصصاً واحداً)", "Subject (choose one)")} options={subjects.map((item) => item.name)} selected={subjects.filter((item) => item.id === selectedSubject).map((item) => item.name)} onToggle={(name) => { const chosen = subjects.find((item) => item.name === name); setSelectedSubject(chosen?.id === selectedSubject ? null : chosen?.id ?? null); }} single />
+               <ChoiceGroup testID="teacher-gender" label={t("أنت معلم أم معلمة؟ (إلزامي)", "Are you a male or female teacher? (required)")} options={[t("معلم", "Male teacher"), t("معلمة", "Female teacher")]} selected={gender ? [gender === "female" ? t("معلمة", "Female teacher") : t("معلم", "Male teacher")] : []} onToggle={(label) => setGender(label === t("معلمة", "Female teacher") ? "female" : "male")} single />
                <ChoiceGroup testID="teacher-stage" label={t("المراحل التي تدرّسها", "Stages you teach")} options={STAGES} selected={teachingStages} onToggle={(stage) => setTeachingStages((current) => current.includes(stage) ? current.filter((item) => item !== stage) : [...current, stage])} />
               </FormCard>
             </ProfileSection>

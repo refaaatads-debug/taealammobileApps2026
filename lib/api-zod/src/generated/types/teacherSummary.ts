@@ -20,6 +20,7 @@ export interface TeacherSummary {
   /** @nullable */
   totalSessions?: number | null;
   teachingStages?: string[];
+  gender?: 'male' | 'female' | null;
   availableDays?: string[];
   /** @nullable */
   availableFrom?: string | null;

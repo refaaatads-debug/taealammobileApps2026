@@ -404,6 +404,7 @@ export const ListTeachersResponseItem = zod.object({
   "rating": zod.number().nullish(),
   "totalSessions": zod.number().nullish(),
   "teachingStages": zod.array(zod.string()).optional(),
+  "gender": zod.enum(['male', 'female']).nullish(),
   "availableDays": zod.array(zod.string()).optional(),
   "availableFrom": zod.string().nullish(),
   "availableTo": zod.string().nullish(),
@@ -506,6 +507,7 @@ export const CreateBookingRequestBody = zod.object({
   "teacherId": zod.string().min(1).nullish().describe('Optional for an open subject request'),
   "subject": zod.string().min(1),
   "teachingStage": zod.string().min(1).nullish().describe('Student teaching stage used to match eligible teachers'),
+  "teacherGender": zod.enum(['male', 'female']).nullish(),
   "startsAt": zod.coerce.date(),
   "durationMinutes": zod.number().min(createBookingRequestBodyDurationMinutesMin).max(createBookingRequestBodyDurationMinutesMax).multipleOf(createBookingRequestBodyDurationMinutesMultipleOf).describe('Whole minutes')
 })
@@ -544,6 +546,7 @@ export const CreateBookingRequestGroupBody = zod.object({
   "teacherId": zod.string().min(1).nullish().describe('Optional for an open subject request'),
   "subject": zod.string().min(1),
   "teachingStage": zod.string().min(1).nullish().describe('Student teaching stage used to match eligible teachers'),
+  "teacherGender": zod.enum(['male', 'female']).nullish(),
   "slots": zod.array(zod.object({
   "startsAt": zod.coerce.date(),
   "durationMinutes": zod.number().min(createBookingRequestGroupBodySlotsItemDurationMinutesMin).max(createBookingRequestGroupBodySlotsItemDurationMinutesMax).multipleOf(createBookingRequestGroupBodySlotsItemDurationMinutesMultipleOf).describe('Whole minutes')

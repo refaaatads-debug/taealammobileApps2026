@@ -22,6 +22,7 @@ export interface BookingRequestGroupInput {
      * @nullable
      */
   teachingStage?: string | null;
+  teacherGender?: 'male' | 'female' | null;
   /**
      * @minItems 1
      * @maxItems 20
