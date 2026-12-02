@@ -101,7 +101,7 @@ export default function BookingScreen() {
   };
   const [subject, setSubject] = useState('');
   const [teachingStage, setTeachingStage] = useState('');
-  const [teacherGender, setTeacherGender] = useState<'male' | 'female' | ''>('');
+  const [teacherGender, setTeacherGender] = useState<'male' | 'female' | 'any' | ''>('');
   const [durationMinutes, setDurationMinutes] = useState<number | null>(null);
   const [selectedDayOffset, setSelectedDayOffset] = useState(0);
   const [selectedSlots, setSelectedSlots] = useState<SelectedBookingSlot[]>([]);
@@ -197,7 +197,7 @@ export default function BookingScreen() {
     return openTeachers.filter((teacher) => (
       teacher.subjects?.includes(selectedSubject)
       && (!teachingStage || teacher.teachingStages?.includes(teachingStage))
-      && (!teacherGender || !teacher.gender || teacher.gender === teacherGender)
+      && (!teacherGender || teacherGender === 'any' || teacher.gender === teacherGender)
     ));
   }, [openTeachers, subject, teachingStage, teacherGender]);
   const usesLegacyDirectTeacherFallback = Boolean(
@@ -514,7 +514,7 @@ export default function BookingScreen() {
     setSelectedSlots([]);
   };
   const chooseTeacherGender = (value: string) => {
-    setTeacherGender(value === 'معلمة' ? 'female' : value === 'معلم' ? 'male' : '');
+    setTeacherGender(value === 'معلمة' ? 'female' : value === 'معلم' ? 'male' : value === 'الكل' ? 'any' : '');
     setSelectedSlots([]);
   };
 
@@ -530,7 +530,7 @@ export default function BookingScreen() {
       return;
     }
     if (!teacherId && !teacherGender) {
-      Alert.alert('أكمل البيانات', 'اختر معلم أو معلمة أولاً.');
+      Alert.alert('أكمل البيانات', 'اختر الكل أو معلم أو معلمة أولاً.');
       return;
     }
     if (durationMinutes === null) {
@@ -557,7 +557,7 @@ export default function BookingScreen() {
       teacherId: teacherId || undefined,
       subject: subject.trim(),
       teachingStage: teachingStage || undefined,
-      teacherGender: !teacherId && teacherGender ? teacherGender : undefined,
+      teacherGender: !teacherId && (teacherGender === 'male' || teacherGender === 'female') ? teacherGender : undefined,
     };
     if (selectedSlots.length === 1) {
       createMutation.mutate({
@@ -718,9 +718,9 @@ export default function BookingScreen() {
             />
             <OptionDropdown
               label="المعلم أو المعلمة"
-              value={teacherGender === 'female' ? 'معلمة' : teacherGender === 'male' ? 'معلم' : ''}
-              placeholder="اختر معلم أو معلمة"
-              options={['معلم', 'معلمة']}
+              value={teacherGender === 'female' ? 'معلمة' : teacherGender === 'male' ? 'معلم' : teacherGender === 'any' ? 'الكل' : ''}
+              placeholder="اختر الكل أو معلم أو معلمة"
+              options={['الكل', 'معلم', 'معلمة']}
               onChange={chooseTeacherGender}
               testID="booking-teacher-gender-dropdown"
             />

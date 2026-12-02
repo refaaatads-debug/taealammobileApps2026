@@ -178,7 +178,7 @@ async function teacherGenderByUserId(
       if (typeof row.user_id === "string" && (row.gender === "male" || row.gender === "female")) result.set(row.user_id, row.gender);
     });
   } catch {
-    // Gender not readable: do not filter, teachers without a known value match both choices.
+    // Gender not readable: no teacher is matched to a gender choice (no fallback to unfiltered).
   }
   return result;
 }
@@ -897,7 +897,7 @@ router.post("/booking-requests", async (req, res): Promise<void> => {
       const teacherStages = normalizeStageList(teacherProfile?.teaching_stages);
       return teacherProfile?.is_approved === true
         && (!teachingStage || teacherStages.includes(teachingStage))
-        && (!input.teacherGender || !genderByUserId.has(String(teacherProfile.user_id)) || genderByUserId.get(String(teacherProfile.user_id)) === input.teacherGender)
+        && (!input.teacherGender || genderByUserId.get(String(teacherProfile.user_id)) === input.teacherGender)
         && typeof teacherProfile.user_id === "string"
         ? [teacherProfile.user_id]
         : [];
@@ -1057,7 +1057,7 @@ router.post("/booking-requests/group", async (req, res): Promise<void> => {
       const teacherStages = normalizeStageList(teacherProfile?.teaching_stages);
       return teacherProfile?.is_approved === true
         && (!teachingStage || teacherStages.includes(teachingStage))
-        && (!input.teacherGender || !genderByUserId.has(String(teacherProfile.user_id)) || genderByUserId.get(String(teacherProfile.user_id)) === input.teacherGender)
+        && (!input.teacherGender || genderByUserId.get(String(teacherProfile.user_id)) === input.teacherGender)
         && typeof teacherProfile.user_id === "string"
         ? [teacherProfile.user_id]
         : [];
