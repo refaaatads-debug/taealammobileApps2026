@@ -70,6 +70,7 @@ export default function InPersonScreen() {
   const [addressId, setAddressId] = useState("");
   const [locationExpanded, setLocationExpanded] = useState(true);
   const [teachingStage, setTeachingStage] = useState("");
+  const [teacherGender, setTeacherGender] = useState<"male" | "female" | "any" | "">("");
   const [subjectId, setSubjectId] = useState("");
   const [scheduledAt, setScheduledAt] = useState(firstAvailableInPersonSchedule);
   const [scheduleDate = "", scheduleTime = ""] = scheduledAt.split("T");
@@ -251,7 +252,7 @@ export default function InPersonScreen() {
 
   const searchTeachers = async () => {
     const date = parseFutureInPersonDateTime(scheduledAt);
-    if (!supabase || !selectedCity?.in_person_enabled || !selectedAddress || selectedAddress.city_id !== cityId || !teachingStage || !subjects.some((subject) => subject.id === subjectId) || !date) {
+    if (!supabase || !selectedCity?.in_person_enabled || !selectedAddress || selectedAddress.city_id !== cityId || !teachingStage || !teacherGender || !subjects.some((subject) => subject.id === subjectId) || !date) {
       setError(t("اختر المرحلة والمدينة والعنوان والمادة وموعداً بعد ساعتين على الأقل.", "Choose a stage, city, address, subject, and a time at least two hours ahead."));
       return;
     }
@@ -275,8 +276,24 @@ export default function InPersonScreen() {
       // do not filter its results again through the smaller general-directory response.
       const promoted = await fetchPromotedTeacherIds("in_person");
       if (!isCurrentInPersonTeacherSearch(searchRequestId, searchRequestIdRef.current)) return;
+      let found = records(result.data) as Teacher[];
+      if (teacherGender !== "any") {
+        // Strict: only teachers whose gender is set and equals the choice. A failed lookup shows no teachers.
+        const ids = found.map((teacher) => teacher.teacher_id);
+        const genderResult = ids.length
+          ? await supabase.from("public_profiles").select("user_id,gender").in("user_id", ids)
+          : { data: [], error: null };
+        if (!isCurrentInPersonTeacherSearch(searchRequestId, searchRequestIdRef.current)) return;
+        if (genderResult.error) {
+          setTeacherResultsVisible(false);
+          setError(errorText(genderResult.error, t("تعذر تحديد جنس المعلمين.", "Could not check teacher gender.")));
+          return;
+        }
+        const allowed = new Set((genderResult.data ?? []).filter((row) => row.gender === teacherGender).map((row) => String(row.user_id)));
+        found = found.filter((teacher) => allowed.has(teacher.teacher_id));
+      }
       setPromotedTeacherIds(promoted);
-      setTeachers(promotedFirst(records(result.data) as Teacher[], (teacher) => teacher.teacher_id, promoted));
+      setTeachers(promotedFirst(found, (teacher) => teacher.teacher_id, promoted));
       setSearchPerformed(true);
     } catch (cause) {
       if (!isCurrentInPersonTeacherSearch(searchRequestId, searchRequestIdRef.current)) return;
@@ -535,6 +552,14 @@ export default function InPersonScreen() {
                 />
               </View>
             </View>
+            <OptionDropdown
+              label={t("المعلم أو المعلمة", "Teacher gender")}
+              value={teacherGender === "female" ? "معلمة" : teacherGender === "male" ? "معلم" : teacherGender === "any" ? "الكل" : ""}
+              placeholder={t("اختر الكل أو معلم أو معلمة", "Choose all, male or female teacher")}
+              options={["الكل", "معلم", "معلمة"]}
+              onChange={(value) => { invalidateTeacherSearch(); setTeacherGender(value === "معلمة" ? "female" : value === "معلم" ? "male" : "any"); }}
+              testID="in-person-teacher-gender-dropdown"
+            />
             {loading ? <Text style={mutedStyle}>{t("جارٍ تحميل المواد المناسبة للمرحلة...", "Loading subjects for this stage...")}</Text> : null}
             {teachingStage && subjects.length ? <Text style={mutedStyle}>{t("سيتم عرض المعلمين الذين يدرّسون المادة للمرحلة المختارة.", "Results will match teachers who teach this subject to the selected stage.")}</Text> : null}
             {!loading && teachingStage && !subjects.length ? <Text style={mutedStyle}>{t("لا توجد مواد متاحة حالياً.", "No subjects are currently available.")}</Text> : null}
@@ -608,7 +633,7 @@ export default function InPersonScreen() {
                 ))}
               </View>
             </View>
-            <Pressable testID="in-person-search-teachers" disabled={saving || loading || !selectedAddress || !selectedCity?.in_person_enabled || !teachingStage || !subjects.some((subject) => subject.id === subjectId) || !parseFutureInPersonDateTime(scheduledAt)} onPress={() => searchPerformed ? setTeacherResultsVisible(true) : void searchTeachers()} style={({ pressed }) => [styles.studentSearchButton, actionStyle, (saving || loading || !selectedAddress || !selectedCity?.in_person_enabled || !teachingStage || !subjects.some((subject) => subject.id === subjectId) || !parseFutureInPersonDateTime(scheduledAt)) && styles.disabled, pressed && !saving && !loading && styles.pressed]}>
+            <Pressable testID="in-person-search-teachers" disabled={saving || loading || !selectedAddress || !selectedCity?.in_person_enabled || !teachingStage || !teacherGender || !subjects.some((subject) => subject.id === subjectId) || !parseFutureInPersonDateTime(scheduledAt)} onPress={() => searchPerformed ? setTeacherResultsVisible(true) : void searchTeachers()} style={({ pressed }) => [styles.studentSearchButton, actionStyle, (saving || loading || !selectedAddress || !selectedCity?.in_person_enabled || !teachingStage || !subjects.some((subject) => subject.id === subjectId) || !parseFutureInPersonDateTime(scheduledAt)) && styles.disabled, pressed && !saving && !loading && styles.pressed]}>
               {saving && searchInFlightRef.current ? <ActivityIndicator color={colors.primaryForeground} /> : <><Icon name={searchPerformed ? "users" : "search"} size={16} color={colors.primaryForeground} /><Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{searchPerformed ? t("عرض المعلمين المتاحين", "View available teachers") : t("ابحث عن المعلمين", "Find available teachers")}</Text></>}
             </Pressable>
             {searchPerformed ? (
