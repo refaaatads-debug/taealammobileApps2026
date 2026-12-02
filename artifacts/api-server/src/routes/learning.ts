@@ -496,6 +496,28 @@ async function hasTeacherBookingConflict(
   });
 }
 
+async function teacherOwnGender(token: string, teacherId: string): Promise<string | null> {
+  try {
+    const rows = await supabaseTable<RemoteRow>(token, "public_profiles", {
+      user_id: `eq.${teacherId}`,
+      select: "gender",
+      limit: "1",
+    });
+    const value = rows[0]?.gender;
+    return value === "male" || value === "female" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+// A request with a gender preference is for teachers of that gender only.
+// No preference (NULL) is open to everyone. A teacher with no gender set
+// cannot be matched to a stated preference, so those requests stay hidden.
+function requestMatchesTeacherGender(request: RemoteRow, teacherGender: string | null): boolean {
+  const wanted = remoteString(request, "requested_gender", "requestedGender");
+  return !wanted || wanted === teacherGender;
+}
+
 async function filterRequestsForTeacher(
   accessToken: string,
   teacherId: string,
@@ -520,7 +542,9 @@ async function filterRequestsForTeacher(
       .filter((id): id is string => Boolean(id)),
   );
   const stages = normalizeStageList(profile.teaching_stages);
+  const ownGender = await teacherOwnGender(accessToken, teacherId);
   return requests.filter((request) => {
+    if (!requestMatchesTeacherGender(request, ownGender)) return false;
     const subjectId = remoteString(request, "subject_id", "subjectId");
     const requestedStage = normalizeStage(remoteString(request, "teaching_stage", "teachingStage"));
     if (!subjectId || !subjectIds.has(subjectId)) return false;
@@ -551,7 +575,10 @@ async function listRemoteBookingRequests(accessToken: string, userId: string, vi
     query.student_id = `eq.${userId}`;
   }
   const loadedRows = await supabaseTable<RemoteRow>(accessToken, "booking_requests", query);
-  const rows = loadedRows;
+  const ownGender = view === "incoming" ? await teacherOwnGender(accessToken, userId) : null;
+  const rows = view === "incoming"
+    ? loadedRows.filter((row) => remoteString(row, "accepted_by", "acceptedBy") === userId || requestMatchesTeacherGender(row, ownGender))
+    : loadedRows;
   const studentIds = [...new Set(rows.map((row) => remoteString(row, "student_id", "studentId")).filter((id): id is string => Boolean(id)))];
   const people = await remoteProfiles(accessToken, studentIds);
   return rows.map((row) => mapRemoteBookingRequest(row, remotePersonName(people.get(remoteString(row, "student_id", "studentId") ?? "")) || null));
@@ -1126,6 +1153,10 @@ router.patch("/booking-requests/:id/decision", async (req, res): Promise<void> =
     return;
   }
   const request = current[0];
+  if (remoteString(request, "accepted_by", "acceptedBy") !== userId && !requestMatchesTeacherGender(request, await teacherOwnGender(supabaseToken, userId))) {
+    res.status(403).json({ error: "هذا الطلب مخصص لمعلم أو معلمة آخر." });
+    return;
+  }
   const requestGroupId = remoteString(request, "group_id", "groupId");
   if (parsed.data.groupId && parsed.data.groupId !== requestGroupId) {
     res.status(400).json({ error: "Booking request group does not match the decision" });
