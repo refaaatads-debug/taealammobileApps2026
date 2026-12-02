@@ -251,7 +251,7 @@ function RootLayoutNav() {
     if (!client || !userId) return;
     let mounted = true;
     void client
-      .from('teacher_profiles')
+      .from('profiles')
       .select('gender')
       .eq('user_id', userId)
       .maybeSingle()

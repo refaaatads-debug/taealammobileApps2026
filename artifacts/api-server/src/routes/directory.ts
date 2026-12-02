@@ -106,6 +106,14 @@ router.get("/teachers", async (req, res): Promise<void> => {
         select: "user_id,full_name,avatar_url",
       })
       : [];
+    // Best effort: gender comes from public_profiles when that view exposes it.
+    const genderRows = teacherIds.length
+      ? await supabaseTable<Record<string, unknown>>(supabaseToken, "public_profiles", {
+        user_id: `in.(${teacherIds.join(",")})`,
+        select: "user_id,gender",
+      }).catch(() => [] as Record<string, unknown>[])
+      : [];
+    const genderByUserId = new Map(genderRows.map((row) => [String(row.user_id), row.gender]));
     const teacherProfileIds = teacherRows.map((row) => String(row.id ?? "")).filter(Boolean);
     const subjectRows = teacherProfileIds.length
       ? await supabaseTable<Record<string, unknown>>(supabaseToken, "teacher_subjects", {
@@ -142,7 +150,7 @@ router.get("/teachers", async (req, res): Promise<void> => {
         rating: remoteNumber(row, "avg_rating"),
         totalSessions: remoteNumber(row, "total_sessions"),
         teachingStages: normalizeStageList(row.teaching_stages),
-        gender: row.gender === "male" || row.gender === "female" ? row.gender : null,
+        gender: genderByUserId.get(String(row.user_id)) === "male" || genderByUserId.get(String(row.user_id)) === "female" ? (genderByUserId.get(String(row.user_id)) as "male" | "female") : null,
         availableDays: remoteDays(row.available_days),
         availableFrom: typeof row.available_from === "string" ? row.available_from : null,
         availableTo: typeof row.available_to === "string" ? row.available_to : null,

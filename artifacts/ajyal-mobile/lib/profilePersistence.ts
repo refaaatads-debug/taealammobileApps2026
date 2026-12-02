@@ -108,7 +108,7 @@ async function loadProfileDataOnce(
 ): Promise<ProfileData> {
   const baseResult = await client
     .from("profiles")
-    .select("full_name,phone,teaching_stage,notify_before_session,notify_after_session,notify_subscription_expiry")
+    .select("full_name,phone,teaching_stage,gender,notify_before_session,notify_after_session,notify_subscription_expiry")
     .eq("user_id", userId)
     .single();
   throwIfError(baseResult, "Could not load the account profile.");
@@ -170,7 +170,7 @@ async function loadProfileDataOnce(
   data.teachingStages = Array.isArray(teacher.teaching_stages)
     ? teacher.teaching_stages.filter((item): item is string => typeof item === "string")
     : [];
-  data.gender = teacher.gender === "male" || teacher.gender === "female" ? teacher.gender : "";
+  data.gender = base.gender === "male" || base.gender === "female" ? base.gender : "";
   data.subjects = rows(subjectResult.data).flatMap((subject) => (
     typeof subject.id === "string" && typeof subject.name === "string"
       ? [{ id: subject.id, name: subject.name }]
@@ -206,6 +206,7 @@ export async function saveProfileData(
     notify_after_session: values.notifyAfter,
     notify_subscription_expiry: values.notifyExpiry,
     ...(role === "student" ? { teaching_stage: values.studentStage || null } : {}),
+    ...(role === "teacher" ? { gender: values.gender || null } : {}),
   }).eq("user_id", userId);
   throwIfError(baseResult, "Could not save the account profile.");
 
@@ -222,7 +223,6 @@ export async function saveProfileData(
     iban: values.iban || null,
     account_holder_name: values.accountHolder || null,
     teaching_stages: values.teachingStages,
-    gender: values.gender || null,
   }).eq("id", teacherProfileId).select("id");
   throwIfError(teacherResult, "Could not save teacher details.");
 

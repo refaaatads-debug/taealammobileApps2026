@@ -157,6 +157,32 @@ function remoteNestedRow(row: RemoteRow, key: string): RemoteRow | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as RemoteRow : undefined;
 }
 
+async function teacherGenderByUserId(
+  token: string,
+  wanted: string | null | undefined,
+  rows: RemoteRow[],
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (!wanted) return result;
+  const ids = rows.flatMap((row) => {
+    const id = remoteNestedRow(row, "teacher_profiles")?.user_id;
+    return typeof id === "string" ? [id] : [];
+  });
+  if (!ids.length) return result;
+  try {
+    const genderRows = await supabaseTable<RemoteRow>(token, "public_profiles", {
+      user_id: `in.(${[...new Set(ids)].join(",")})`,
+      select: "user_id,gender",
+    });
+    genderRows.forEach((row) => {
+      if (typeof row.user_id === "string" && (row.gender === "male" || row.gender === "female")) result.set(row.user_id, row.gender);
+    });
+  } catch {
+    // Gender not readable: do not filter, teachers without a known value match both choices.
+  }
+  return result;
+}
+
 function remoteString(row: RemoteRow, ...keys: string[]): string | null {
   for (const key of keys) {
     if (typeof row[key] === "string" && row[key].trim()) return row[key].trim();
@@ -836,14 +862,15 @@ router.post("/booking-requests", async (req, res): Promise<void> => {
   } else {
     const eligibleTeacherRows = await supabaseTable<RemoteRow>(supabaseToken, "teacher_subjects", {
       subject_id: `eq.${subjectId}`,
-      select: "teacher_profiles!inner(user_id,is_approved,teaching_stages,gender)",
+      select: "teacher_profiles!inner(user_id,is_approved,teaching_stages)",
     });
+    const genderByUserId = await teacherGenderByUserId(supabaseToken, input.teacherGender, eligibleTeacherRows);
     notificationTeacherIds = [...new Set(eligibleTeacherRows.flatMap((row) => {
       const teacherProfile = remoteNestedRow(row, "teacher_profiles");
       const teacherStages = normalizeStageList(teacherProfile?.teaching_stages);
       return teacherProfile?.is_approved === true
         && (!teachingStage || teacherStages.includes(teachingStage))
-        && (!input.teacherGender || !teacherProfile.gender || teacherProfile.gender === input.teacherGender)
+        && (!input.teacherGender || !genderByUserId.has(String(teacherProfile.user_id)) || genderByUserId.get(String(teacherProfile.user_id)) === input.teacherGender)
         && typeof teacherProfile.user_id === "string"
         ? [teacherProfile.user_id]
         : [];
@@ -879,6 +906,7 @@ router.post("/booking-requests", async (req, res): Promise<void> => {
       student_id: userId,
       subject_id: subjectId,
       teaching_stage: teachingStage || null,
+      requested_gender: input.teacherGender ?? null,
       scheduled_at: scheduledAt,
       duration_minutes: input.durationMinutes,
       status: "open",
@@ -994,14 +1022,15 @@ router.post("/booking-requests/group", async (req, res): Promise<void> => {
   } else {
     const eligibleTeacherRows = await supabaseTable<RemoteRow>(supabaseToken, "teacher_subjects", {
       subject_id: `eq.${subjectId}`,
-      select: "teacher_profiles!inner(user_id,is_approved,teaching_stages,gender)",
+      select: "teacher_profiles!inner(user_id,is_approved,teaching_stages)",
     });
+    const genderByUserId = await teacherGenderByUserId(supabaseToken, input.teacherGender, eligibleTeacherRows);
     notificationTeacherIds = [...new Set(eligibleTeacherRows.flatMap((row) => {
       const teacherProfile = remoteNestedRow(row, "teacher_profiles");
       const teacherStages = normalizeStageList(teacherProfile?.teaching_stages);
       return teacherProfile?.is_approved === true
         && (!teachingStage || teacherStages.includes(teachingStage))
-        && (!input.teacherGender || !teacherProfile.gender || teacherProfile.gender === input.teacherGender)
+        && (!input.teacherGender || !genderByUserId.has(String(teacherProfile.user_id)) || genderByUserId.get(String(teacherProfile.user_id)) === input.teacherGender)
         && typeof teacherProfile.user_id === "string"
         ? [teacherProfile.user_id]
         : [];
@@ -1041,6 +1070,7 @@ router.post("/booking-requests/group", async (req, res): Promise<void> => {
       student_id: userId,
       subject_id: subjectId,
        teaching_stage: teachingStage || null,
+      requested_gender: input.teacherGender ?? null,
       scheduled_at: slot.startsAt.toISOString(),
       duration_minutes: slot.durationMinutes,
       status: "open",
