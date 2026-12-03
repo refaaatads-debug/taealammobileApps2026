@@ -33,15 +33,13 @@ export default function PaymentSuccessScreen() {
     setLoading(true);
     setError(null);
     try {
-      const now = new Date().toISOString();
       const [subscriptionsResult, paymentsResult] = await Promise.all([
         supabase
           .from("user_subscriptions")
           .select("id,is_active,remaining_minutes,ends_at")
           .eq("user_id", user.id)
           .eq("is_active", true)
-          .gt("remaining_minutes", 0)
-          .or(`ends_at.is.null,ends_at.gt.${now}`),
+          .gt("remaining_minutes", 0),
         supabase
           .from("payment_records")
           .select("id")
