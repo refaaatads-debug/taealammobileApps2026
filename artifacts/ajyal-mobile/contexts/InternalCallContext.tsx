@@ -50,6 +50,7 @@ export type IncomingCall = {
   calleeId?: string;
   callerName: string;
   callerRole?: string;
+  calleeName?: string;
   roomId?: string;
   transportProvider?: InternalCallProvider;
   callerAgoraCapable?: boolean;
@@ -72,7 +73,7 @@ type RemoteCallRow = Record<string, unknown>;
 type InternalCallContextValue = {
   call: IncomingCall | null;
   startIncomingCall: (payload: Omit<IncomingCall, 'status'>) => void;
-  startOutgoingCall: (recipientId: string, roomId?: string, callId?: string) => Promise<string>;
+  startOutgoingCall: (recipientId: string, roomId?: string, callId?: string, recipientName?: string) => Promise<string>;
   endOutgoingCall: (callId: string, recipientId: string) => Promise<void>;
   testIncomingCall: () => Promise<void>;
   acceptCall: () => Promise<void>;
@@ -1046,7 +1047,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     setCall({ ...payload, status: 'ringing' });
   }, []);
 
-  const startOutgoingCall = useCallback(async (recipientId: string, roomId?: string, callId?: string): Promise<string> => {
+  const startOutgoingCall = useCallback(async (recipientId: string, roomId?: string, callId?: string, recipientName?: string): Promise<string> => {
     let resolvedCallId = callId;
     if (supabase && !callId) {
       const { data, error } = await supabase.rpc('start_internal_call', {
@@ -1075,6 +1076,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       calleeId: recipientId,
       callerName: user?.email ?? 'أجيال المعرفة',
       callerRole: 'معلم',
+      calleeName: recipientName,
       roomId: deliveryRoomId,
       // Wait for acceptance before joining Agora so the callee is subscribed
       // and ready to receive audio.
