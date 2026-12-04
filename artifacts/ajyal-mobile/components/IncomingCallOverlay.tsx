@@ -1,36 +1,136 @@
 import React from 'react';
-import { Alert, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, Easing, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, usePathname } from 'expo-router';
-import { useColors } from '@/hooks/useColors';
-import { Icon } from '@/components/AjyalUI';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Icon, BRAND_ICON } from '@/components/AjyalUI';
+import { useAuth } from '@/lib/auth';
 import { useInternalCall } from '@/contexts/InternalCallContext';
 
+const RED = '#FF0A3C';
+const GREEN = '#16C260';
+const GLASS = 'rgba(255,255,255,0.16)';
+const GLASS_ON = 'rgba(255,255,255,0.92)';
+const BLUE_ON = '#025A9C';
+
+type RoundButtonProps = {
+  testID: string;
+  label: string;
+  icon: React.ComponentProps<typeof Icon>['name'];
+  onPress?: () => void;
+  background: string;
+  iconColor?: string;
+};
+
+function RoundButton({ testID, label, icon, onPress, background, iconColor = '#FFFFFF' }: RoundButtonProps) {
+  return (
+    <View style={styles.buttonSlot}>
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        style={({ pressed }) => [styles.round, { backgroundColor: background }, pressed && styles.pressed]}
+      >
+        <Icon name={icon} size={32} color={iconColor} />
+      </Pressable>
+      <Text style={styles.buttonLabel}>{label}</Text>
+    </View>
+  );
+}
+
+const Spacer = () => <View style={styles.buttonSlot} />;
+
+/** Slow crossfade between the blue base and a green-teal wash. Native driver, one opacity value. */
+function ShiftingBackground() {
+  const shift = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shift, { toValue: 1, duration: 6000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(shift, { toValue: 0, duration: 6000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [shift]);
+  return (
+    <>
+      <LinearGradient
+        pointerEvents="none"
+        colors={['#0B78AD', '#025A9C', '#01418A']}
+        locations={[0, 0.5, 1]}
+        start={{ x: 0.2, y: 0 }}
+        end={{ x: 0.8, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: shift }]}>
+        <LinearGradient
+          colors={['#2E9E79', '#117E9C', '#0A4C8F']}
+          locations={[0, 0.45, 1]}
+          start={{ x: 0.9, y: 0 }}
+          end={{ x: 0.2, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+    </>
+  );
+}
+
+/** Soft ring expanding from the logo while the call rings or connects. */
+function PulseRing({ delay, active }: { delay: number; active: boolean }) {
+  const t = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    if (!active) { t.setValue(0); return undefined; }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(t, { toValue: 1, duration: 2400, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [active, delay, t]);
+  if (!active) return null;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.ring,
+        {
+          opacity: t.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0] }),
+          transform: [{ scale: t.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) }],
+        },
+      ]}
+    />
+  );
+}
+
 export function IncomingCallOverlay() {
-  const colors = useColors();
+  const { user } = useAuth();
+  const insets = useSafeAreaInsets();
   const { call, acceptCall, declineCall, endCall, clearCall, muted, toggleMute, speakerEnabled, toggleSpeaker, callConnectionState, callError } = useInternalCall();
   const pathname = usePathname();
   if (!call || (call.status === 'active' && pathname.endsWith('/live-session'))) return null;
 
+  // The caller's device also holds a 'ringing' call; only the callee gets accept/reject.
+  const isCaller = Boolean(user?.id && call.callerId === user.id);
   const isRinging = call.status === 'ringing';
   const isActive = call.status === 'active';
-  const statusTitle = isRinging
-    ? 'مكالمة واردة'
+  const showSpeaker = Platform.OS !== 'web';
+  const ringing = isRinging || (isActive && callConnectionState !== 'connected');
+
+  const displayName = isCaller ? (call.calleeName || 'الطالب') : call.callerName;
+  const statusText = isRinging
+    ? isCaller ? 'جارٍ الاتصال…' : call.callerRole ? `مكالمة واردة من ${call.callerRole}` : 'مكالمة واردة'
     : isActive
-      ? 'المكالمة جارية'
-       : call.status === 'busy'
-         ? 'الطرف الآخر مشغول الآن بمكالمة'
-         : call.status === 'declined'
-        ? 'تم رفض المكالمة'
-        : 'انتهت المكالمة';
-  const statusBody = isRinging
-    ? 'لديك مكالمة واردة الآن'
-    : isActive
-      ? callConnectionState === 'connected' ? 'الصوت متصل ويمكنك كتم الميكروفون أو إنهاء المكالمة' : 'جارٍ إنشاء الاتصال الصوتي…'
-       : call.status === 'busy'
-         ? 'لا يمكن استقبال مكالمتين في الوقت نفسه'
-         : call.status === 'declined'
-        ? 'لن يتم إشعار الطرف الآخر بالمزيد من الرنين'
-        : 'انتهى الاتصال ويمكنك إغلاق هذه النافذة';
+      ? callConnectionState === 'connected' ? 'المكالمة جارية' : 'جارٍ إنشاء الاتصال الصوتي…'
+      : call.status === 'busy'
+        ? 'الطرف الآخر مشغول الآن بمكالمة'
+        : call.status === 'declined'
+          ? 'تم رفض المكالمة'
+          : 'انتهت المكالمة';
+
   const acceptAndOpenRoom = async () => {
     try {
       await acceptCall();
@@ -43,104 +143,89 @@ export function IncomingCallOverlay() {
       Alert.alert('تعذر قبول المكالمة', error instanceof Error ? error.message : 'حاول مرة أخرى.');
     }
   };
+  const hangUp = () => void endCall().catch((error: unknown) => Alert.alert('تعذر إنهاء المكالمة', error instanceof Error ? error.message : 'حاول مرة أخرى.'));
 
   return (
     <Modal
       visible
-      transparent
-      animationType="slide"
-      onRequestClose={isRinging ? declineCall : isActive ? () => { void endCall().catch(() => undefined); } : clearCall}
+      transparent={false}
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={isRinging && !isCaller ? declineCall : isRinging || isActive ? hangUp : clearCall}
       testID="incoming-call-modal"
     >
-      <View style={[styles.backdrop, { backgroundColor: `${colors.tint}E8` }]}>
-        <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <View style={[styles.callIcon, { backgroundColor: colors.tealSoft }]}>
-            <Icon name={isActive ? 'phone' : 'phone-incoming'} size={29} color={colors.teal} />
+      <View style={[styles.screen, { paddingTop: insets.top + 56, paddingBottom: Math.max(insets.bottom, 16) + 32 }]}>
+        <ShiftingBackground />
+        <View style={styles.header}>
+          <View style={styles.logoWrap}>
+            <PulseRing active={ringing} delay={0} />
+            <PulseRing active={ringing} delay={1200} />
+            <Image source={BRAND_ICON} style={styles.logo} resizeMode="contain" tintColor="#FFFFFF" accessibilityLabel="أجيال المعرفة" />
           </View>
-          <Text style={[styles.eyebrow, { color: colors.teal }]}>أجيال المعرفة</Text>
-          <Text style={[styles.title, { color: colors.foreground }]}>{statusTitle}</Text>
-          <Text style={[styles.body, { color: colors.mutedForeground }]}>{statusBody}</Text>
-          <Text style={[styles.callerName, { color: colors.foreground }]}>{call.callerName}</Text>
-          {call.callerRole ? <Text style={[styles.callerRole, { color: colors.mutedForeground }]}>{call.callerRole}</Text> : null}
-
-          {isRinging ? (
-            <View style={styles.actions}>
-              <Pressable
-                testID="decline-incoming-call"
-                onPress={declineCall}
-                style={({ pressed }) => [styles.action, styles.declineAction, { borderColor: colors.destructive }, pressed && styles.pressed]}
-              >
-                <Icon name="phone-off" size={19} color={colors.destructive} />
-                <Text style={[styles.actionText, { color: colors.destructive }]}>رفض المكالمة</Text>
-              </Pressable>
-              <Pressable
-                testID="accept-incoming-call"
-                onPress={() => void acceptAndOpenRoom()}
-                style={({ pressed }) => [styles.action, styles.acceptAction, { backgroundColor: colors.teal }, pressed && styles.pressed]}
-              >
-                <Icon name="phone" size={19} color={colors.primaryForeground} />
-                <Text style={[styles.actionText, { color: colors.primaryForeground }]}>قبول المكالمة</Text>
-              </Pressable>
-            </View>
-          ) : isActive ? (
-            <>
-              <Pressable
-                testID="toggle-internal-call-mute"
-                onPress={toggleMute}
-                style={({ pressed }) => [styles.singleAction, { backgroundColor: muted ? colors.destructive : colors.teal }, pressed && styles.pressed]}
-              >
-                <Icon name={muted ? 'mic-off' : 'mic'} size={19} color={colors.primaryForeground} />
-                <Text style={[styles.actionText, { color: colors.primaryForeground }]}>{muted ? 'فتح الميكروفون' : 'كتم الميكروفون'}</Text>
-              </Pressable>
-              {Platform.OS !== 'web' ? (
-                <Pressable
-                  testID="toggle-internal-call-speaker"
-                  onPress={toggleSpeaker}
-                  style={({ pressed }) => [styles.singleAction, { backgroundColor: speakerEnabled ? colors.primary : colors.muted }, pressed && styles.pressed]}
-                >
-                  <Icon name={speakerEnabled ? 'volume-2' : 'volume-1'} size={19} color={speakerEnabled ? colors.primaryForeground : colors.foreground} />
-                  <Text style={[styles.actionText, { color: speakerEnabled ? colors.primaryForeground : colors.foreground }]}>{speakerEnabled ? 'مكبر الصوت' : 'سماعة الهاتف'}</Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                testID="end-call"
-                onPress={() => void endCall().catch((error: unknown) => Alert.alert('تعذر إنهاء المكالمة', error instanceof Error ? error.message : 'حاول مرة أخرى.'))}
-                style={({ pressed }) => [styles.singleAction, { backgroundColor: colors.destructive }, pressed && styles.pressed]}
-              >
-                <Icon name="phone-off" size={19} color={colors.destructiveForeground} />
-                <Text style={[styles.actionText, { color: colors.destructiveForeground }]}>إنهاء المكالمة</Text>
-              </Pressable>
-              {callError ? <Text style={[styles.actionText, { color: colors.destructive, marginTop: 12 }]}>{callError}</Text> : null}
-            </>
-          ) : (
-            <Pressable
-              testID="close-call"
-              onPress={clearCall}
-              style={({ pressed }) => [styles.singleAction, { backgroundColor: colors.primary }, pressed && styles.pressed]}
-            >
-              <Text style={[styles.actionText, { color: colors.primaryForeground }]}>إغلاق</Text>
-            </Pressable>
-          )}
+          <Text style={styles.name} numberOfLines={1} testID="call-name">{displayName}</Text>
         </View>
+
+        <View style={styles.middle}>
+          <Text style={styles.status} testID="call-status">{statusText}</Text>
+          {callError ? <Text style={styles.error}>{callError}</Text> : null}
+        </View>
+
+        {isRinging && !isCaller ? (
+          <View style={styles.row}>
+            <RoundButton testID="decline-incoming-call" label="رفض" icon="phone-off" background={RED} onPress={declineCall} />
+            <RoundButton testID="accept-incoming-call" label="قبول" icon="phone" background={GREEN} onPress={() => void acceptAndOpenRoom()} />
+          </View>
+        ) : isRinging && isCaller ? (
+          <View style={styles.row}>
+            <Spacer />
+            <RoundButton testID="end-call" label="إنهاء" icon="phone-off" background={RED} onPress={hangUp} />
+            <Spacer />
+          </View>
+        ) : isActive ? (
+          <View style={styles.row}>
+            <RoundButton
+              testID="toggle-internal-call-mute"
+              label={muted ? 'إلغاء الكتم' : 'كتم الصوت'}
+              icon={muted ? 'mic-off' : 'mic'}
+              background={muted ? GLASS_ON : GLASS}
+              iconColor={muted ? BLUE_ON : '#FFFFFF'}
+              onPress={toggleMute}
+            />
+            <RoundButton testID="end-call" label="إنهاء" icon="phone-off" background={RED} onPress={hangUp} />
+            {showSpeaker ? (
+              <RoundButton
+                testID="toggle-internal-call-speaker"
+                label="الصوت"
+                icon={speakerEnabled ? 'volume-2' : 'volume-1'}
+                background={speakerEnabled ? GLASS_ON : GLASS}
+                iconColor={speakerEnabled ? BLUE_ON : '#FFFFFF'}
+                onPress={toggleSpeaker}
+              />
+            ) : <Spacer />}
+          </View>
+        ) : (
+          <View style={styles.row}>
+            <RoundButton testID="close-call" label="إغلاق" icon="check" background={GLASS} onPress={clearCall} />
+          </View>
+        )}
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end' },
-  card: { borderTopLeftRadius: 30, borderTopRightRadius: 30, alignItems: 'center', paddingHorizontal: 22, paddingTop: 30, paddingBottom: 38 },
-  callIcon: { width: 68, height: 68, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 15 },
-  eyebrow: { fontSize: 12, fontFamily: 'Inter_600SemiBold', writingDirection: 'rtl' },
-  title: { fontSize: 25, fontFamily: 'Inter_700Bold', marginTop: 6, writingDirection: 'rtl' },
-  body: { fontSize: 13, fontFamily: 'Inter_400Regular', marginTop: 8, textAlign: 'center', writingDirection: 'rtl' },
-  callerName: { fontSize: 20, fontFamily: 'Inter_700Bold', marginTop: 24, writingDirection: 'rtl' },
-  callerRole: { fontSize: 12, fontFamily: 'Inter_500Medium', marginTop: 4, writingDirection: 'rtl' },
-  actions: { flexDirection: 'row-reverse', width: '100%', gap: 10, marginTop: 30 },
-  action: { flex: 1, minHeight: 52, borderRadius: 15, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  acceptAction: { borderWidth: 0 },
-  declineAction: { backgroundColor: 'transparent' },
-  singleAction: { width: '100%', minHeight: 52, borderRadius: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 30 },
-  actionText: { fontSize: 13, fontFamily: 'Inter_700Bold' },
-  pressed: { opacity: 0.72 },
+  screen: { flex: 1, alignItems: 'center', justifyContent: 'space-between' },
+  header: { alignItems: 'center', paddingHorizontal: 24 },
+  logoWrap: { width: 104, height: 104, alignItems: 'center', justifyContent: 'center' },
+  ring: { position: 'absolute', width: 104, height: 104, borderRadius: 52, borderWidth: 2, borderColor: '#FFFFFF', backgroundColor: 'rgba(255,255,255,0.08)' },
+  logo: { width: 104, height: 104 },
+  name: { marginTop: 44, color: '#FFFFFF', fontSize: 32, lineHeight: 40, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl', maxWidth: 320 },
+  middle: { flex: 1, alignItems: 'center', paddingTop: 28, paddingHorizontal: 28 },
+  status: { color: 'rgba(255,255,255,0.88)', fontSize: 19, fontFamily: 'Inter_400Regular', textAlign: 'center', writingDirection: 'rtl' },
+  error: { marginTop: 16, color: '#FFD3DB', fontSize: 13, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl' },
+  row: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-around', alignSelf: 'stretch', paddingHorizontal: 24 },
+  buttonSlot: { width: 96, alignItems: 'center' },
+  round: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
+  buttonLabel: { marginTop: 8, color: 'rgba(255,255,255,0.92)', fontSize: 14, fontFamily: 'Inter_500Medium', writingDirection: 'rtl' },
+  pressed: { opacity: 0.75, transform: [{ scale: 0.96 }] },
 });
