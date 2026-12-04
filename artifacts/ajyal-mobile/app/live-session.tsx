@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, Image, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -823,10 +824,11 @@ export default function LiveSessionScreen() {
         styles.fullscreenButton,
         fullscreen && { top: Math.max(12, insets.top + 8), left: Math.max(12, insets.left + 8) },
         { backgroundColor: colors.primary + 'E6' },
+        isStudent && !fullscreen && styles.fullscreenButtonB,
         pressed && styles.pressed,
       ]}
     >
-      <Icon name={fullscreen ? 'minimize-2' : 'maximize-2'} size={17} color={colors.primaryForeground} />
+      <Icon name={fullscreen ? 'minimize-2' : isStudent ? 'maximize' : 'maximize-2'} size={isStudent && !fullscreen ? 15 : 17} color={colors.primaryForeground} />
     </Pressable>
   );
 
@@ -863,7 +865,7 @@ export default function LiveSessionScreen() {
   );
 
   return (
-    <Screen contentStyle={isStudent ? { backgroundColor: B_BG, paddingBottom: 32, flexGrow: 1 } : undefined}>
+    <Screen contentStyle={isStudent ? { backgroundColor: B_BG, paddingBottom: 32, paddingHorizontal: 16, flexGrow: 1 } : undefined}>
       {isStudent ? (
         <View style={styles.slimHeader}>
           <Pressable
@@ -878,7 +880,7 @@ export default function LiveSessionScreen() {
             <View style={styles.brandTileB}>
               <Image source={BRAND_ICON} style={styles.brandTileLogoB} resizeMode="contain" tintColor="#FFFFFF" />
             </View>
-            <View>
+            <View style={{ alignItems: 'flex-end' }}>
               <Text style={styles.brandNameB}>أجيال المعرفة</Text>
               <Text style={styles.brandTaglineB}>نتعلم اليوم، نصنع الغد</Text>
             </View>
@@ -981,19 +983,19 @@ export default function LiveSessionScreen() {
                 </View>
               </View>
             ) : null}
-            <View style={[styles.mediaStageLabel, { backgroundColor: colors.primary + 'E6' }]}>
-              <Icon name="monitor" size={14} color={colors.tint} />
-              <Text style={[styles.mediaStageLabelText, { color: colors.primaryForeground }]}>عرض المعلم والسبورة</Text>
+            <View style={[styles.mediaStageLabel, { backgroundColor: colors.primary + 'E6' }, isStudent && styles.mediaStageLabelB]}>
+              {isStudent ? null : <Icon name="monitor" size={14} color={colors.tint} />}
+              <Text style={[styles.mediaStageLabelText, { color: colors.primaryForeground }, isStudent && styles.mediaStageLabelTextB]}>عرض المعلم والسبورة</Text>
             </View>
             {renderFullscreenButton()}
           </View>
            <View style={[styles.mediaToolbar, { borderBottomColor: colors.border }, isStudent && styles.mediaToolbarB]}>
             <View style={styles.zoomControls}>
-              <Pressable testID="zoom-out-session" disabled={displayScale <= 1} onPress={() => setDisplayScale((value) => Math.max(1, Number((value - 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale <= 1 ? 0.45 : 1 }]}>
+              <Pressable testID="zoom-out-session" disabled={displayScale <= 1} onPress={() => setDisplayScale((value) => Math.max(1, Number((value - 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale <= 1 ? 0.45 : 1 }, isStudent && styles.iconControlB]}>
                 <Icon name="minus" size={16} color={colors.foreground} />
               </Pressable>
-              <Text style={[styles.zoomValue, { color: colors.mutedForeground }]}>{Math.round(displayScale * 100)}%</Text>
-              <Pressable testID="zoom-in-session" disabled={displayScale >= 2} onPress={() => setDisplayScale((value) => Math.min(2, Number((value + 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale >= 2 ? 0.45 : 1 }]}>
+              <Text style={[styles.zoomValue, { color: colors.mutedForeground }, isStudent && styles.zoomValueB]}>{Math.round(displayScale * 100)}%</Text>
+              <Pressable testID="zoom-in-session" disabled={displayScale >= 2} onPress={() => setDisplayScale((value) => Math.min(2, Number((value + 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale >= 2 ? 0.45 : 1 }, isStudent && styles.iconControlB]}>
                 <Icon name="plus" size={16} color={colors.foreground} />
               </Pressable>
               {displayScale > 1 ? (
@@ -1053,9 +1055,9 @@ export default function LiveSessionScreen() {
           <View style={[styles.controlsCardB, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={styles.controlSlotB}>
               <Pressable testID="toggle-session-mute" onPress={rtc.toggleMute} style={({ pressed }) => [styles.roundB, { backgroundColor: rtc.muted ? B_AMBER_SOFT : B_BLUE_SOFT }, pressed && styles.pressed]}>
-                <Icon name={rtc.muted ? 'mic-off' : 'mic'} size={24} color={rtc.muted ? B_AMBER : B_NAVY} />
+                <Icon name={rtc.muted ? 'mic-off' : 'mic'} size={26} color={rtc.muted ? B_AMBER : B_NAVY} />
               </Pressable>
-              <Text style={[styles.roundLabelB, { color: B_MUTED }]}>{rtc.muted ? 'إلغاء الكتم' : 'كتم الصوت'}</Text>
+              <Text style={[styles.roundLabelB, { color: B_NAVY }]}>{rtc.muted ? 'إلغاء الكتم' : 'كتم الصوت'}</Text>
             </View>
             {Platform.OS !== 'web' ? (
               <View style={styles.controlSlotB}>
@@ -1066,22 +1068,22 @@ export default function LiveSessionScreen() {
                   onPress={() => void rtc.toggleSpeaker()}
                   style={({ pressed }) => [styles.roundB, { backgroundColor: rtc.speakerEnabled ? colors.tealSoft : B_BLUE_SOFT }, pressed && styles.pressed]}
                 >
-                  <Icon name={rtc.speakerEnabled ? 'volume-2' : 'volume-1'} size={24} color={rtc.speakerEnabled ? colors.teal : B_NAVY} />
+                  <Icon name={rtc.speakerEnabled ? 'volume-2' : 'volume-1'} size={26} color={rtc.speakerEnabled ? colors.teal : B_NAVY} />
                 </Pressable>
-                <Text style={[styles.roundLabelB, { color: B_MUTED }]}>{rtc.speakerEnabled ? 'مكبر الصوت' : 'سماعة الهاتف'}</Text>
+                <Text style={[styles.roundLabelB, { color: B_NAVY }]}>{rtc.speakerEnabled ? 'مكبر الصوت' : 'سماعة الهاتف'}</Text>
               </View>
             ) : null}
             <View style={styles.controlSlotB}>
               <Pressable testID="toggle-raise-hand" onPress={toggleRaiseHand} style={({ pressed }) => [styles.roundB, { backgroundColor: B_AMBER_SOFT }, pressed && styles.pressed]}>
-                <Icon name="flag" size={24} color={B_AMBER} />
+                <MaterialCommunityIcons name="hand-back-right-outline" size={28} color={B_AMBER} />
               </Pressable>
-              <Text style={[styles.roundLabelB, { color: B_MUTED }]}>{handRaised ? 'تم رفع اليد' : 'رفع اليد'}</Text>
+              <Text style={[styles.roundLabelB, { color: B_NAVY }]}>{handRaised ? 'تم رفع اليد' : 'رفع اليد'}</Text>
             </View>
             <View style={styles.controlSlotB}>
               <Pressable testID="leave-live-session" disabled={ending} onPress={() => setConfirmEndVisible(true)} style={({ pressed }) => [styles.roundB, { backgroundColor: B_RED, opacity: ending ? 0.65 : 1 }, pressed && styles.pressed]}>
-                <Icon name="phone-off" size={24} color="#FFFFFF" />
+                <Icon name="phone-off" size={26} color="#FFFFFF" />
               </Pressable>
-              <Text style={[styles.roundLabelB, { color: B_MUTED }]}>{ending ? 'جارٍ الإنهاء' : sessionExitCopy.action}</Text>
+              <Text style={[styles.roundLabelB, { color: B_NAVY }]}>{ending ? 'جارٍ الإنهاء' : sessionExitCopy.action}</Text>
             </View>
           </View>
         </>
@@ -1156,11 +1158,11 @@ export default function LiveSessionScreen() {
               ]}
             >
               <View style={styles.zoomControls}>
-              <Pressable testID="fullscreen-zoom-out-session" disabled={displayScale <= 1} onPress={() => setDisplayScale((value) => Math.max(1, Number((value - 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale <= 1 ? 0.45 : 1 }]}>
+              <Pressable testID="fullscreen-zoom-out-session" disabled={displayScale <= 1} onPress={() => setDisplayScale((value) => Math.max(1, Number((value - 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale <= 1 ? 0.45 : 1 }, isStudent && styles.iconControlB]}>
                 <Icon name="minus" size={16} color={colors.foreground} />
               </Pressable>
-              <Text style={[styles.zoomValue, { color: colors.mutedForeground }]}>{Math.round(displayScale * 100)}%</Text>
-              <Pressable testID="fullscreen-zoom-in-session" disabled={displayScale >= 2} onPress={() => setDisplayScale((value) => Math.min(2, Number((value + 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale >= 2 ? 0.45 : 1 }]}>
+              <Text style={[styles.zoomValue, { color: colors.mutedForeground }, isStudent && styles.zoomValueB]}>{Math.round(displayScale * 100)}%</Text>
+              <Pressable testID="fullscreen-zoom-in-session" disabled={displayScale >= 2} onPress={() => setDisplayScale((value) => Math.min(2, Number((value + 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale >= 2 ? 0.45 : 1 }, isStudent && styles.iconControlB]}>
                 <Icon name="plus" size={16} color={colors.foreground} />
               </Pressable>
               </View>
@@ -1254,6 +1256,7 @@ export default function LiveSessionScreen() {
               userId={profile?.id}
               sendDataMessage={rtc.sendDataMessage}
               dataChannelState={rtc.dataChannelState}
+              variant={isStudent ? 'b' : undefined}
             />
           ) : null}
         </>
@@ -1262,9 +1265,9 @@ export default function LiveSessionScreen() {
           <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>العودة للحجوزات</Text>
         </Pressable>
       ) : (
-        <View style={[styles.infoCard, { backgroundColor: isStudent ? colors.card : colors.muted, borderColor: colors.border }]}>
-          <Icon name="info" size={17} color={colors.teal} />
-          <Text style={[styles.infoText, { color: colors.mutedForeground }]}>{lifecycle.endedAt ? 'انتهت هذه الجلسة.' : 'سيظهر زر الانضمام بعد أن يبدأ المعلم الجلسة من الكمبيوتر.'}</Text>
+        <View style={[styles.infoCard, { backgroundColor: isStudent ? colors.card : colors.muted, borderColor: colors.border }, isStudent && styles.waitCardB]}>
+          {isStudent ? <View style={styles.waitIconB}><Icon name="info" size={18} color={B_NAVY} /></View> : <Icon name="info" size={17} color={colors.teal} />}
+          <Text style={[styles.infoText, { color: colors.mutedForeground }, isStudent && { fontSize: 12, lineHeight: 20, textAlign: 'right' }]}>{lifecycle.endedAt ? 'انتهت هذه الجلسة.' : 'سيظهر زر الانضمام بعد أن يبدأ المعلم الجلسة من الكمبيوتر.'}</Text>
         </View>
       )}
       {rtc.mediaWarning ? (
@@ -1388,37 +1391,44 @@ const styles = StyleSheet.create({
   whiteboardOverlayLabel: { position: 'absolute', top: 10, right: 10, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6, flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
   infoText: { flex: 1, textAlign: 'right', writingDirection: 'rtl', fontSize: 11, lineHeight: 19, fontFamily: 'Inter_400Regular' },
   pressed: { opacity: 0.72 },
-  slimHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  slimHeader: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginBottom: 12 },
   slimBack: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E4E9EF', alignItems: 'center', justifyContent: 'center' },
   flexSpacer: { flexGrow: 1, minHeight: 24 },
-  brandCardB: { flex: 1, borderRadius: 16, borderWidth: 1, paddingVertical: 7, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandCardB: { flex: 1, borderRadius: 16, borderWidth: 1, paddingVertical: 7, paddingHorizontal: 12, flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
   brandTileB: { width: 34, height: 34, borderRadius: 11, backgroundColor: B_NAVY, alignItems: 'center', justifyContent: 'center' },
   brandTileLogoB: { width: 20, height: 20 },
   brandNameB: { fontSize: 14, fontFamily: 'Inter_700Bold', color: B_NAVY, writingDirection: 'rtl' },
   brandTaglineB: { fontSize: 10, fontFamily: 'Inter_400Regular', color: B_MUTED, writingDirection: 'rtl' },
   heroB: { borderRadius: 22, paddingHorizontal: 18, paddingVertical: 16, marginBottom: 12, overflow: 'hidden' },
-  heroBRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroBRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 12 },
   heroBIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
   heroBLogo: { width: 34, height: 34 },
-  heroBCopy: { flex: 1, alignItems: 'flex-start' },
+  heroBCopy: { flex: 1, alignItems: 'flex-end' },
   heroBTitle: { fontSize: 19, fontFamily: 'Inter_700Bold', color: '#FFFFFF', writingDirection: 'rtl', textAlign: 'right' },
   heroBBody: { fontSize: 12, fontFamily: 'Inter_400Regular', color: 'rgba(255,255,255,0.85)', marginTop: 3, writingDirection: 'rtl', textAlign: 'right' },
+  mediaStageLabelB: { top: 10, right: 10, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(0,0,0,0.35)' },
+  mediaStageLabelTextB: { fontSize: 11, fontFamily: 'Inter_500Medium' },
+  fullscreenButtonB: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.4)' },
+  iconControlB: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'transparent' },
+  zoomValueB: { minWidth: 44, fontSize: 12, fontFamily: 'Inter_400Regular', color: B_NAVY },
+  waitIconB: { width: 36, height: 36, borderRadius: 12, backgroundColor: B_BLUE_SOFT, alignItems: 'center', justifyContent: 'center' },
+  waitCardB: { borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, alignItems: 'center', gap: 10, marginTop: 0 },
   roomCardB: { paddingVertical: 12, paddingHorizontal: 14 },
   roomTitleB: { fontSize: 14, color: B_NAVY },
-  roomBodyB: { fontSize: 12, color: B_MUTED },
-  connRowB: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, paddingHorizontal: 2 },
+  roomBodyB: { fontSize: 12, color: B_MUTED, marginTop: 2 },
+  connRowB: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginBottom: 8, paddingHorizontal: 2 },
   connTitleB: { fontSize: 13, fontFamily: 'Inter_700Bold', color: B_NAVY, writingDirection: 'rtl' },
   mediaCardB: { marginBottom: 10 },
   mediaStageB: { height: B_STAGE_H, borderRadius: 14 },
   mediaToolbarB: { borderBottomWidth: 0, justifyContent: 'center', paddingVertical: 8 },
-  statsRowB: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  statsRowB: { flexDirection: 'row-reverse', gap: 8, marginBottom: 10 },
   statCardB: { flex: 1, borderRadius: 14, borderWidth: 1, paddingVertical: 8, alignItems: 'center' },
   statValueB: { fontSize: 15, fontFamily: 'Inter_700Bold' },
   statLabelB: { fontSize: 10, fontFamily: 'Inter_400Regular', marginTop: 2, writingDirection: 'rtl' },
-  controlsCardB: { borderRadius: 18, borderWidth: 1, paddingVertical: 12, paddingHorizontal: 6, flexDirection: 'row', justifyContent: 'space-around', marginBottom: 4 },
-  controlSlotB: { width: 74, alignItems: 'center' },
-  roundB: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
-  roundLabelB: { fontSize: 10, fontFamily: 'Inter_600SemiBold', marginTop: 6, writingDirection: 'rtl', textAlign: 'center' },
-  primaryButtonB: { borderRadius: 18, minHeight: 54 },
+  controlsCardB: { borderRadius: 18, borderWidth: 1, paddingVertical: 12, paddingHorizontal: 6, flexDirection: 'row-reverse', justifyContent: 'space-around', marginBottom: 4 },
+  controlSlotB: { width: 88, alignItems: 'center' },
+  roundB: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
+  roundLabelB: { fontSize: 12, fontFamily: 'Inter_500Medium', marginTop: 6, writingDirection: 'rtl', textAlign: 'center' },
+  primaryButtonB: { borderRadius: 18, minHeight: 64 },
   primaryButtonTextB: { fontSize: 17 },
 });
