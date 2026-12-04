@@ -998,9 +998,9 @@ export default function LiveSessionScreen() {
               <Pressable testID="zoom-in-session" disabled={displayScale >= 2} onPress={() => setDisplayScale((value) => Math.min(2, Number((value + 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale >= 2 ? 0.45 : 1 }, isStudent && styles.iconControlB]}>
                 <Icon name="plus" size={16} color={colors.foreground} />
               </Pressable>
-              {displayScale > 1 ? (
-                <Pressable testID="zoom-reset-session" onPress={() => setDisplayScale(1)} style={[styles.resetZoom, { borderColor: colors.border }]}>
-                  <Text style={[styles.resetZoomText, { color: colors.primary }]}>إعادة</Text>
+              {displayScale > 1 || isStudent ? (
+                <Pressable testID="zoom-reset-session" onPress={() => setDisplayScale(1)} style={[styles.resetZoom, { borderColor: colors.border }, isStudent && styles.resetZoomB]}>
+                  <Text style={[styles.resetZoomText, { color: isStudent ? B_NAVY : colors.primary }, isStudent && { fontSize: 11 }]}>إعادة</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -1363,7 +1363,7 @@ const styles = StyleSheet.create({
   statValue: { fontSize: 15, lineHeight: 21, fontFamily: 'Inter_700Bold', writingDirection: 'rtl', textAlign: 'center' },
   statLabel: { fontSize: 11, lineHeight: 16, marginTop: 2, fontFamily: 'Inter_600SemiBold', writingDirection: 'rtl', textAlign: 'center' },
   statDivider: { width: 1, height: 27 },
-  zoomControls: { flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
+  zoomControls: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
   iconControl: { width: 32, height: 32, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   zoomValue: { minWidth: 38, textAlign: 'center', fontSize: 10, fontFamily: 'Inter_600SemiBold' },
   resetZoom: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 8, paddingVertical: 7 },
@@ -1406,6 +1406,7 @@ const styles = StyleSheet.create({
   heroBCopy: { flex: 1, alignItems: 'flex-end' },
   heroBTitle: { fontSize: 19, fontFamily: 'Inter_700Bold', color: '#FFFFFF', writingDirection: 'rtl', textAlign: 'right' },
   heroBBody: { fontSize: 12, fontFamily: 'Inter_400Regular', color: 'rgba(255,255,255,0.85)', marginTop: 3, writingDirection: 'rtl', textAlign: 'right' },
+  resetZoomB: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, marginStart: 4 },
   mediaStageLabelB: { top: 10, right: 10, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(0,0,0,0.35)' },
   mediaStageLabelTextB: { fontSize: 11, fontFamily: 'Inter_500Medium' },
   fullscreenButtonB: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.4)' },
@@ -1418,7 +1419,7 @@ const styles = StyleSheet.create({
   roomBodyB: { fontSize: 12, color: B_MUTED, marginTop: 2 },
   connRowB: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginBottom: 8, paddingHorizontal: 2 },
   connTitleB: { fontSize: 13, fontFamily: 'Inter_700Bold', color: B_NAVY, writingDirection: 'rtl' },
-  mediaCardB: { marginBottom: 10 },
+  mediaCardB: { marginBottom: 10, padding: 11 },
   mediaStageB: { height: B_STAGE_H, borderRadius: 14 },
   mediaToolbarB: { borderBottomWidth: 0, justifyContent: 'center', paddingVertical: 8 },
   statsRowB: { flexDirection: 'row-reverse', gap: 8, marginBottom: 10 },
