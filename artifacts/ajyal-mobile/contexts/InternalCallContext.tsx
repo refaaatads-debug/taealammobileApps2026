@@ -46,6 +46,8 @@ export type IncomingCall = {
   calleeId?: string;
   callerName: string;
   callerRole?: string;
+  /** Only set on the caller's own device: the name of the person being called. */
+  calleeName?: string;
   roomId?: string;
   status: CallStatus;
 };
@@ -64,7 +66,7 @@ type RemoteCallRow = Record<string, unknown>;
 type InternalCallContextValue = {
   call: IncomingCall | null;
   startIncomingCall: (payload: Omit<IncomingCall, 'status'>) => void;
-  startOutgoingCall: (recipientId: string, roomId?: string, callId?: string) => Promise<string>;
+  startOutgoingCall: (recipientId: string, roomId?: string, callId?: string, recipientName?: string) => Promise<string>;
   endOutgoingCall: (callId: string, recipientId: string) => Promise<void>;
   testIncomingCall: () => Promise<void>;
   acceptCall: () => Promise<void>;
@@ -937,7 +939,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     setCall({ ...payload, status: 'ringing' });
   }, []);
 
-  const startOutgoingCall = useCallback(async (recipientId: string, roomId?: string, callId?: string): Promise<string> => {
+  const startOutgoingCall = useCallback(async (recipientId: string, roomId?: string, callId?: string, recipientName?: string): Promise<string> => {
     let resolvedCallId = callId;
     if (supabase && !callId) {
       const { data, error } = await supabase.rpc('start_internal_call', {
@@ -958,6 +960,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       calleeId: recipientId,
       callerName: user?.email ?? 'أجيال المعرفة',
       callerRole: 'معلم',
+      calleeName: recipientName?.trim() || undefined,
       roomId: deliveryRoomId,
       // The caller must wait for the callee's acceptance before opening
       // WebRTC; otherwise the initial offer can be sent before the callee

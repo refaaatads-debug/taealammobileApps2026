@@ -1388,7 +1388,7 @@ export default function MessagesScreen() {
     if (!selected || role !== "teacher" || callBusy) return;
     setCallBusy("internal");
     try {
-      await startOutgoingCall(selected.participantId, selectedBookingId || undefined);
+      await startOutgoingCall(selected.participantId, selectedBookingId || undefined, undefined, selected.name);
       Alert.alert("تم بدء الاتصال الداخلي", `يرن الآن عند ${selected.name}.`);
     } catch (error) {
       Alert.alert("تعذر بدء الاتصال الداخلي", error instanceof Error ? error.message : "تحقق من اتصال الطالب ثم حاول مرة أخرى.");

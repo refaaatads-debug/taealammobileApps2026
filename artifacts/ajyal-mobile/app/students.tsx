@@ -21,7 +21,7 @@ export default function StudentsScreen() {
     if (callingStudentId) return;
     setCallingStudentId(studentId);
     try {
-      await startOutgoingCall(studentId);
+      await startOutgoingCall(studentId, undefined, undefined, displayName);
       Alert.alert('تم بدء الاتصال الداخلي', `يرن الآن عند ${displayName}.`);
     } catch (error) {
       Alert.alert('تعذر بدء الاتصال الداخلي', error instanceof Error ? error.message : 'تحقق من اتصال الطالب ثم حاول مرة أخرى.');
