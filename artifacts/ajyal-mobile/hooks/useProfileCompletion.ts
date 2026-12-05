@@ -1,6 +1,13 @@
 import React from 'react';
 import { supabase } from '@/lib/supabase';
 import { loadProfileData, saveProfileData, type ProfileData, type ProfileDataClient, type ProfileRole } from '@/lib/profilePersistence';
+import {
+  confirmPhoneChange,
+  currentAuthPhoneLocal,
+  isDuplicatePhoneError,
+  startPhoneChangeVerification,
+  type PhoneAuthClient,
+} from '@/lib/phoneChangeVerification';
 import type { CompletionValues } from '@/components/CompleteProfileScreen';
 
 const NEW_ACCOUNT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
@@ -34,6 +41,9 @@ export function useProfileCompletion(role: ProfileRole | null, userId: string | 
   const [state, setState] = React.useState<State>({ status: 'idle', data: null });
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // Local digits awaiting the SMS code, and the form values to save after it verifies.
+  const [awaitingCode, setAwaitingCode] = React.useState<string | null>(null);
+  const pendingRef = React.useRef<CompletionValues | null>(null);
 
   React.useEffect(() => {
     if (!enabled || !role || !userId || !supabase) { setState({ status: 'idle', data: null }); return undefined; }
@@ -65,26 +75,74 @@ export function useProfileCompletion(role: ProfileRole | null, userId: string | 
     teachingStages: state.data.teachingStages,
   } : null;
 
+  const persist = React.useCallback(async (values: CompletionValues) => {
+    if (!role || !userId || !state.data || !supabase) return;
+    await saveProfileData(supabase as unknown as ProfileDataClient, userId, role, state.data.teacherProfileId, {
+      ...state.data,
+      fullName: values.fullName.trim(),
+      phone: role === 'student' ? `966${values.phone}` : state.data.phone,
+      studentStage: role === 'student' ? values.studentStage : state.data.studentStage,
+      gender: role === 'teacher' ? values.gender : state.data.gender,
+    });
+    setState({ status: 'complete', data: state.data });
+  }, [role, userId, state.data]);
+
   const submit = React.useCallback(async (values: CompletionValues) => {
     if (!role || !userId || !state.data || !supabase) return;
     setSaving(true);
     setError(null);
     try {
-      await saveProfileData(supabase as unknown as ProfileDataClient, userId, role, state.data.teacherProfileId, {
-        ...state.data,
-        fullName: values.fullName.trim(),
-        phone: role === 'student' ? `966${values.phone}` : state.data.phone,
-        studentStage: role === 'student' ? values.studentStage : state.data.studentStage,
-        gender: role === 'teacher' ? values.gender : state.data.gender,
-      });
-      setState({ status: 'complete', data: state.data });
+      // A phone the account does not already use must prove itself by SMS code
+      // before it is saved, so the verified number becomes the login phone.
+      const phoneLocked = role === 'student' && localPhone(state.data.phone).length > 0;
+      if (role === 'student' && !phoneLocked) {
+        const authLocal = await currentAuthPhoneLocal(supabase as unknown as PhoneAuthClient);
+        if (authLocal !== values.phone) {
+          await startPhoneChangeVerification(supabase as unknown as PhoneAuthClient, values.phone);
+          pendingRef.current = values;
+          setAwaitingCode(values.phone);
+          return;
+        }
+      }
+      await persist(values);
     } catch (e) {
       const message = e instanceof Error ? e.message : '';
-      setError(/23505|duplicate|unique/i.test(message) ? 'رقم الجوال مسجل في حساب آخر' : 'تعذر حفظ البيانات. حاول مرة أخرى.');
+      setError(isDuplicatePhoneError(message) || /23505/i.test(message) ? 'رقم الجوال مسجل في حساب آخر' : 'تعذر حفظ البيانات. حاول مرة أخرى.');
     } finally {
       setSaving(false);
     }
-  }, [role, userId, state.data]);
+  }, [role, userId, state.data, persist]);
 
-  return { status: state.status, initial, saving, error, submit };
+  const confirm = React.useCallback(async (code: string) => {
+    const phoneLocal = awaitingCode;
+    const values = pendingRef.current;
+    if (!phoneLocal || !values || !supabase) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await confirmPhoneChange(supabase as unknown as PhoneAuthClient, phoneLocal, code);
+      await persist(values);
+      pendingRef.current = null;
+      setAwaitingCode(null);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '';
+      setError(
+        isDuplicatePhoneError(message)
+          ? 'رقم الجوال مسجل في حساب آخر'
+          : /invalid|expired|token|otp/i.test(message)
+            ? 'الرمز غير صحيح أو منتهي. أعد المحاولة.'
+            : 'تعذر التحقق من الرمز. حاول مرة أخرى.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }, [awaitingCode, persist]);
+
+  const cancelCode = React.useCallback(() => {
+    pendingRef.current = null;
+    setAwaitingCode(null);
+    setError(null);
+  }, []);
+
+  return { status: state.status, initial, saving, error, submit, awaitingCode, confirm, cancelCode };
 }

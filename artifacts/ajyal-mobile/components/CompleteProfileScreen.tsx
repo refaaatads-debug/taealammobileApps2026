@@ -3,6 +3,7 @@ import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-nativ
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BRAND_ICON } from '@/components/AjyalUI';
+import PhoneChangeCodePrompt from '@/components/PhoneChangeCodePrompt';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useColors } from '@/hooks/useColors';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
@@ -27,6 +28,10 @@ type Props = {
   error: string | null;
   onSubmit: (values: CompletionValues) => void;
   onLogout: () => void;
+  /** Local digits awaiting the SMS code; when set, the code step replaces the form. */
+  awaitingCode?: string | null;
+  onConfirmCode?: (code: string) => void;
+  onCancelCode?: () => void;
 };
 
 // Same stage names the profile tab and the backend already use.
@@ -40,7 +45,7 @@ const STAGE_EN: Record<string, string> = {
   'تحصيلي': 'Tahsili',
 };
 
-export default function CompleteProfileScreen({ role, initial, subjects, saving, error, onSubmit, onLogout }: Props) {
+export default function CompleteProfileScreen({ role, initial, subjects, saving, error, onSubmit, onLogout, awaitingCode, onConfirmCode, onCancelCode }: Props) {
   const colors = useColors();
   const { t } = useAppPreferences();
   const teacher = role === 'teacher';
@@ -86,6 +91,16 @@ export default function CompleteProfileScreen({ role, initial, subjects, saving,
               : t('نحتاج بعض المعلومات لإكمال حسابك قبل البدء في التعلم', 'We need a few details to finish your account before you start learning')}
           </Text>
 
+          {awaitingCode ? (
+            <PhoneChangeCodePrompt
+              phoneLocal={awaitingCode}
+              saving={saving}
+              error={err}
+              onConfirm={(code) => onConfirmCode?.(code)}
+              onCancel={() => onCancelCode?.()}
+            />
+          ) : (
+          <>
           <Text style={[styles.label, { color: colors.foreground }]}>{t('الاسم الكامل', 'Full name')}</Text>
           <TextInput testID="cp-name" value={values.fullName} onChangeText={(v) => set({ fullName: v })} placeholder={t('الاسم الكامل', 'Full name')} placeholderTextColor={colors.mutedForeground} textAlign="right" style={[styles.input, { backgroundColor: colors.muted, borderColor: colors.border, color: colors.foreground }]} />
 
@@ -120,6 +135,8 @@ export default function CompleteProfileScreen({ role, initial, subjects, saving,
             </LinearGradient>
           </Pressable>
           {err ? <Text style={[styles.error, { color: colors.destructive }]}>{err}</Text> : null}
+          </>
+          )}
           <Pressable testID="cp-logout" onPress={onLogout} style={styles.logout}>
             <Text style={[styles.logoutText, { color: colors.mutedForeground }]}>{t('تسجيل الخروج', 'Sign out')}</Text>
           </Pressable>

@@ -18,6 +18,8 @@ import { loadAsync } from 'expo-font';
 import { Stack, router, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { AjyalProvider, useAjyal } from '@/hooks/useAjyal';
+import CompleteProfileScreen from '@/components/CompleteProfileScreen';
+import { useProfileCompletion } from '@/hooks/useProfileCompletion';
 import { setAuthRecoveryHandler, setAuthTokenGetter, setBaseUrl } from '@workspace/api-client-react';
 import { AuthProvider, getAuthToken, useAuth } from '@/lib/auth';
 import { recoverSupabaseSessionAfter401 } from '@/lib/authSessionRecovery';
@@ -94,6 +96,11 @@ function RootLayoutNav() {
   const colors = useColors();
   const { isLoading: authLoading, isAuthenticated, isPasswordRecovery, login, sendPhoneOtp, verifyPhoneOtp, loginWithGoogle, loginWithApple, retrySessionRestore, user } = useAuth();
   const { profile, role, roleResolved, profileError, retryProfile, logout: logoutAjyal, isLoading: profileLoading } = useAjyal();
+  const completion = useProfileCompletion(
+    role === 'student' || role === 'teacher' ? role : null,
+    user?.id,
+    Boolean(isAuthenticated && profile && roleResolved && !profile?.isBanned),
+  );
   const { t } = useAppPreferences();
   const pathname = usePathname();
   const pathnameRef = React.useRef(pathname);
@@ -693,6 +700,9 @@ function RootLayoutNav() {
           error={completion.error}
           onSubmit={(values) => void completion.submit(values)}
           onLogout={() => void logoutAjyal()}
+          awaitingCode={completion.awaitingCode}
+          onConfirmCode={(code) => void completion.confirm(code)}
+          onCancelCode={completion.cancelCode}
         />
       );
     }
