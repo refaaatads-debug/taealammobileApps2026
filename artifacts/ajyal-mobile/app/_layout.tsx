@@ -674,6 +674,29 @@ function RootLayoutNav() {
       />
     );
   }
+  // New accounts (student or teacher) must finish their data before the app opens.
+  if (!isPasswordRecovery && isAuthenticated && profile && roleResolved && (role === 'student' || role === 'teacher') && !profile.isBanned) {
+    if (completion.status === 'checking') {
+      overlay = (
+        <View style={[styles.loadingScreen, { backgroundColor: colors.background }]}>
+          <View style={[styles.loadingLogo, { backgroundColor: colors.primary }]}><Image source={BRAND_ICON} style={styles.logoImage} /></View>
+        </View>
+      );
+    } else if (completion.status === 'incomplete' && completion.initial) {
+      overlay = (
+        <CompleteProfileScreen
+          key={role}
+          role={role}
+          initial={completion.initial}
+          subjects={[]}
+          saving={completion.saving}
+          error={completion.error}
+          onSubmit={(values) => void completion.submit(values)}
+          onLogout={() => void logoutAjyal()}
+        />
+      );
+    }
+  }
   const canShowOnboarding = onboardingResolved
     && showOnboarding
     && !isPublicRoute
