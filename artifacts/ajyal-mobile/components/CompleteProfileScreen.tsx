@@ -18,6 +18,16 @@ export type CompletionValues = {
   gender: 'male' | 'female' | '';
   selectedSubject: string | null;
   teachingStages: string[];
+  // Teacher gate fields (unused by the student gate).
+  bio: string;
+  yearsExperience: string;
+  nationality: string;
+  availableFrom: string;
+  availableTo: string;
+  availableDays: string[];
+  bankName: string;
+  iban: string;
+  accountHolder: string;
 };
 
 type Props = {
