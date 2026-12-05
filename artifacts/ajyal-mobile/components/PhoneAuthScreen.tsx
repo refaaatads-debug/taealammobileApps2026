@@ -184,14 +184,20 @@ export default function PhoneAuthScreen({ onSendCode, onVerifyCode, onHiddenEmai
                 <>
                   <View style={styles.roles}>
                     {([
-                      { value: 'teacher' as const, title: t('معلم', 'Teacher'), icon: 'briefcase' as const },
-                      { value: 'student' as const, title: t('طالب', 'Student'), icon: 'book-open' as const },
+                      { value: 'teacher' as const, title: t('معلم', 'Teacher'), sub: t('أريد التدريس', 'I want to teach'), icon: 'briefcase' as const },
+                      { value: 'student' as const, title: t('طالب', 'Student'), sub: t('أبحث عن معلم', 'I need a teacher'), icon: 'book-open' as const },
                     ]).map((item) => {
                       const active = role === item.value;
                       return (
-                        <Pressable key={item.value} testID={`signup-role-${item.value}`} onPress={() => setRole(item.value)} style={[styles.role, { backgroundColor: active ? colors.tealSoft : colors.muted, borderColor: active ? colors.teal : colors.border, borderWidth: active ? 1.5 : 1 }]}>
-                          <Feather name={item.icon} size={19} color={active ? colors.teal : colors.mutedForeground} />
-                          <Text style={[styles.roleText, { color: active ? colors.primary : colors.mutedForeground }]}>{item.title}</Text>
+                        <Pressable key={item.value} testID={`signup-role-${item.value}`} accessibilityRole="radio" accessibilityState={{ selected: active }} onPress={() => setRole(item.value)} style={({ pressed }) => [styles.role, { backgroundColor: active ? colors.tealSoft : colors.card, borderColor: active ? colors.teal : colors.border, borderWidth: active ? 1.5 : 1 }, pressed && styles.pressed]}>
+                          <View style={[styles.roleCheck, { backgroundColor: active ? colors.teal : 'transparent', borderColor: active ? colors.teal : colors.border }]}>
+                            {active ? <Feather name="check" size={11} color="#fff" /> : null}
+                          </View>
+                          <View style={[styles.roleIcon, { backgroundColor: active ? colors.teal : colors.muted }]}>
+                            <Feather name={item.icon} size={20} color={active ? '#fff' : colors.mutedForeground} />
+                          </View>
+                          <Text style={[styles.roleText, { color: active ? colors.primary : colors.foreground }]}>{item.title}</Text>
+                          <Text style={[styles.roleSub, { color: colors.mutedForeground }]}>{item.sub}</Text>
                         </Pressable>
                       );
                     })}
@@ -308,8 +314,11 @@ const styles = StyleSheet.create({
   phoneInput: { flex: 1, paddingHorizontal: 14, fontSize: 20, letterSpacing: 1.5, fontFamily: 'Inter_600SemiBold', textAlign: 'left' },
   nameInput: { height: 54, borderRadius: 16, borderWidth: 1, paddingHorizontal: 16, fontSize: 13, fontFamily: 'Inter_400Regular', writingDirection: 'rtl', marginBottom: 14 },
   roles: { flexDirection: 'row', gap: 10, marginBottom: 14 },
-  role: { flex: 1, height: 78, borderRadius: 18, alignItems: 'center', justifyContent: 'center', gap: 5 },
-  roleText: { fontSize: 13, fontFamily: 'Inter_700Bold' },
+  role: { flex: 1, height: 112, borderRadius: 20, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  roleIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  roleCheck: { position: 'absolute', top: 9, left: 9, width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  roleText: { fontSize: 14, fontFamily: 'Inter_700Bold' },
+  roleSub: { fontSize: 10.5, fontFamily: 'Inter_400Regular', writingDirection: 'rtl' },
   btnWrap: { borderRadius: 16, shadowColor: '#173E8C', shadowOpacity: 0.28, shadowRadius: 12, shadowOffset: { width: 0, height: 10 }, elevation: 5 },
   btn: { height: 56, borderRadius: 16, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 10 },
   btnText: { fontSize: 15, fontFamily: 'Inter_700Bold' },
