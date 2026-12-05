@@ -190,15 +190,15 @@ export default function PhoneAuthScreen({ onSendCode, onVerifyCode, onHiddenEmai
                       const active = role === item.value;
                       return (
                         <Pressable key={item.value} testID={`signup-role-${item.value}`} accessibilityRole="radio" accessibilityState={{ selected: active }} onPress={() => setRole(item.value)} style={({ pressed }) => [styles.role, { backgroundColor: active ? colors.tealSoft : colors.card, borderColor: active ? colors.teal : colors.border, borderWidth: active ? 1.5 : 1 }, pressed && styles.pressed]}>
-                          <View style={[styles.radio, { backgroundColor: active ? colors.teal : 'transparent', borderColor: active ? colors.teal : '#CBD3DD' }]}>
-                            {active ? <Feather name="check" size={13} color="#fff" /> : null}
+                          <View style={[styles.roleIcon, { backgroundColor: active ? colors.teal : colors.muted }]}>
+                            <Feather name={item.icon} size={19} color={active ? '#fff' : colors.mutedForeground} />
                           </View>
                           <View style={styles.roleCopy}>
                             <Text style={[styles.roleText, { color: active ? colors.primary : colors.foreground }]}>{item.title}</Text>
                             <Text style={[styles.roleSub, { color: colors.mutedForeground }]}>{item.sub}</Text>
                           </View>
-                          <View style={[styles.roleIcon, { backgroundColor: active ? colors.teal : colors.muted }]}>
-                            <Feather name={item.icon} size={19} color={active ? '#fff' : colors.mutedForeground} />
+                          <View style={[styles.radio, { backgroundColor: active ? colors.teal : 'transparent', borderColor: active ? colors.teal : '#CBD3DD' }]}>
+                            {active ? <Feather name="check" size={13} color="#fff" /> : null}
                           </View>
                         </Pressable>
                       );
