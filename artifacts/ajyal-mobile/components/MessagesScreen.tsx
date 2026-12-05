@@ -31,6 +31,8 @@ import {
   useAudioRecorderState,
 } from "expo-audio";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChatReceipts } from "@/lib/chatReceipts";
 import { usePeerOnline } from "@/lib/presence";
 import { useColors } from "@/hooks/useColors";
@@ -39,7 +41,7 @@ import { supabase, supabaseUrl } from "@/lib/supabase";
 import { signPrivateFile } from "@/lib/privateFiles";
 import { usePrivateFileUrl } from "@/lib/usePrivateFileUrl";
 import { blockUser, loadBlockedUserIds, reportMessage, unblockUser, type ReportReason } from "@/lib/chatSafety";
-import { EmptyState, Header, Icon, Screen } from "@/components/AjyalUI";
+import { BRAND_ICON, EmptyState, Icon, Screen } from "@/components/AjyalUI";
 import { customFetch } from "@workspace/api-client-react";
 import { useAppPreferences } from "@/contexts/AppPreferencesContext";
 import { MaskedPhoneCallModal } from "@/components/MaskedPhoneCallModal";
@@ -290,10 +292,43 @@ function bookingStatusLabel(
 }
 
 // Shows the profile photo when avatar_url exists; falls back to the initials (also if the image fails to load).
-function ParticipantAvatar({ uri, initialsText, color }: { uri?: string | null; initialsText: string; color: string }) {
+const WA = { navy: "#173E8C", teal: "#2E9E79", muted: "#6B7A8D", border: "#E4E9EF", bg: "#F4F6F8", fg: "#152238", tealSoft: "#E7F4EF", blueSoft: "#EDF3FB", outBubble: "#DCE7F7", outSub: "#5A6F96" };
+
+function bookingSubject(booking: Row): string {
+  const rel = booking?.subjects;
+  const name = Array.isArray(rel) ? rel[0]?.name : rel?.name;
+  return (typeof name === "string" && name.trim()) || text(booking, "subject");
+}
+
+function listTimeLabel(raw?: string, locale = "ar-SA") {
+  if (!raw) return "";
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const same = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  return new Intl.DateTimeFormat(locale || "ar-SA", same ? { hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "long" }).format(date);
+}
+
+function dayLabel(raw?: string, locale = "ar-SA") {
+  if (!raw) return "";
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(locale || "ar-SA", { day: "numeric", month: "long" }).format(date);
+}
+
+function BrandGradient({ style, children }: { style?: object; children?: React.ReactNode }) {
+  return (
+    <LinearGradient colors={["#0B78AD", "#025A9C", "#01418A"]} locations={[0, 0.5, 1]} start={{ x: 0.33, y: 0.03 }} end={{ x: 0.67, y: 0.97 }} style={style}>
+      <LinearGradient pointerEvents="none" colors={["rgba(46,158,121,0.55)", "rgba(17,126,156,0.25)", "rgba(10,76,143,0)"]} locations={[0, 0.45, 1]} start={{ x: 0.67, y: 0.03 }} end={{ x: 0.33, y: 0.97 }} style={StyleSheet.absoluteFill} />
+      {children}
+    </LinearGradient>
+  );
+}
+
+function ParticipantAvatar({ uri, initialsText, color, radius = 13 }: { uri?: string | null; initialsText: string; color: string; radius?: number }) {
   const [failed, setFailed] = useState(false);
   if (uri && !failed) {
-    return <Image source={{ uri }} style={{ width: "100%", height: "100%", borderRadius: 13 }} resizeMode="cover" onError={() => setFailed(true)} />;
+    return <Image source={{ uri }} style={{ width: "100%", height: "100%", borderRadius: radius }} resizeMode="cover" onError={() => setFailed(true)} />;
   }
   return <Text style={[styles.avatarInitials, { color }]}>{initialsText}</Text>;
 }
@@ -537,46 +572,27 @@ function DepthCard({
 }
 
 function ParticipantRow({ item, onPress }: { item: Participant; onPress: () => void }) {
-  const colors = useColors();
   const { t, direction, locale, formatNumber } = useAppPreferences();
   const isRTL = direction === "rtl";
   const hasUnread = item.unreadCount > 0;
+  const preview = lastMessagePreview(item.latestMessage);
   return (
-    <View style={[styles.depthCardWrap, styles.participantRowWrap]}>
-      <View style={[styles.depthCardBackplate, { backgroundColor: hasUnread ? colors.tealSoft : colors.navySoft, borderColor: hasUnread ? colors.teal : colors.border }]} />
-      <Pressable
-        onPress={onPress}
-        style={({ pressed }) => [styles.participantRow, { backgroundColor: colors.navySoft, borderColor: hasUnread ? colors.teal : colors.border }, pressed && styles.pressed]}
-      >
-      <View style={[styles.participantTint, { backgroundColor: hasUnread ? colors.tealSoft : colors.card }]} />
-      <View style={[styles.participantAccent, { backgroundColor: hasUnread ? colors.teal : colors.primary }]} />
-      <View style={styles.rowArrow}><Icon name={isRTL ? "chevron-left" : "chevron-right"} size={19} color={colors.mutedForeground} /></View>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.waListRow, { flexDirection: isRTL ? "row-reverse" : "row" }, pressed && styles.pressed]}
+    >
+      <View style={styles.waListAvatar}>
+        <ParticipantAvatar uri={item.avatarUrl} initialsText={item.avatar} color={WA.navy} radius={23} />
+      </View>
       <View style={[styles.participantCopy, { alignItems: isRTL ? "flex-end" : "flex-start" }]}>
-        <View style={[styles.participantTopLine, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
-          <Text style={[styles.participantName, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>{item.name}</Text>
-          <View style={[styles.statusPill, { backgroundColor: hasUnread ? colors.tealSoft : colors.muted }]}>
-            <View style={[styles.statusPillDot, { backgroundColor: hasUnread ? colors.teal : colors.mutedForeground }]} />
-            <Text style={[styles.statusPillText, { color: hasUnread ? colors.teal : colors.mutedForeground }]} numberOfLines={1}>
-              {item.bookingIds.length > 1
-                ? `${formatNumber(item.bookingIds.length)} ${t("حجوزات", "bookings")}`
-                : bookingStatusLabel(item.bookingStatus, item.sessionStatus, t)}
-            </Text>
-          </View>
-        </View>
-        <Text style={[styles.bookingScheduleLine, { color: colors.mutedForeground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>
-          {item.roleLabel === "معلم" ? t("معلم", "Teacher") : t("طالب", "Student")} · {item.subject || t("مادة غير محددة", "Subject unavailable")} · {bookingDateLabel(item.scheduledAt, locale)} · {bookingTimeLabel(item.scheduledAt, locale)}
-        </Text>
-        <View style={styles.participantBottom}>
-          <Text style={[styles.participantPreview, { color: hasUnread ? colors.foreground : colors.mutedForeground, fontFamily: hasUnread ? "Inter_600SemiBold" : "Inter_400Regular", writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>{t(lastMessagePreview(item.latestMessage), { "رسالة صوتية": "Voice message", "صورة": "Image", "ملف PDF": "PDF file", "ملف مرفق": "Attachment", "ابدأ محادثة جديدة": "Start a new conversation", "مرفق": "Attachment" }[lastMessagePreview(item.latestMessage)] ?? lastMessagePreview(item.latestMessage))}</Text>
-          {hasUnread ? <View style={[styles.unreadBadge, { backgroundColor: colors.teal }]}><Text style={styles.unreadText}>{item.unreadCount > 9 ? "9+" : formatNumber(item.unreadCount)}</Text></View> : null}
-        </View>
+        <Text style={[styles.waListName, { writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>{item.name}</Text>
+        <Text style={[styles.waListPreview, { color: hasUnread ? WA.fg : WA.muted, fontFamily: hasUnread ? "Inter_700Bold" : "Inter_400Regular", writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>{t(preview, { "رسالة صوتية": "Voice message", "صورة": "Image", "ملف PDF": "PDF file", "ملف مرفق": "Attachment", "ابدأ محادثة جديدة": "Start a new conversation", "مرفق": "Attachment" }[preview] ?? preview)}</Text>
       </View>
-      <View style={[styles.participantAvatar, { backgroundColor: colors.card, borderColor: hasUnread ? colors.tealSoft : colors.card }]}>
-        <ParticipantAvatar uri={item.avatarUrl} initialsText={item.avatar} color={hasUnread ? colors.teal : colors.primary} />
-        {hasUnread ? <View style={[styles.avatarUnreadDot, { backgroundColor: colors.accent, borderColor: colors.card }]} /> : null}
+      <View style={styles.waListMeta}>
+        <Text style={[styles.waListTime, { color: hasUnread ? WA.teal : WA.muted }]}>{listTimeLabel(item.latestMessage?.created_at, locale)}</Text>
+        {hasUnread ? <View style={styles.waListBadge}><Text style={styles.unreadText}>{item.unreadCount > 9 ? "9+" : formatNumber(item.unreadCount)}</Text></View> : null}
       </View>
-      </Pressable>
-    </View>
+    </Pressable>
   );
 }
 
@@ -693,16 +709,18 @@ function Composer({
           </View>
         </View>
       ) : (
-        <View style={[styles.composer, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Pressable onPress={onSend} disabled={disabled || busy || !draft.trim()} style={({ pressed }) => [styles.sendButton, { backgroundColor: disabled || busy || !draft.trim() ? colors.muted : colors.primary }, pressed && styles.pressed]}>
-            {busy ? <ActivityIndicator size="small" color={colors.primaryForeground} /> : <Icon name="send" size={16} color={disabled || !draft.trim() ? colors.mutedForeground : colors.primaryForeground} />}
+        <View style={[styles.waComposerRow, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
+          <View style={[styles.waField, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
+            <TextInput value={draft} onChangeText={onChange} editable={!disabled && !busy} placeholder={disabled ? t("لا توجد محادثة متاحة", "No conversation available") : t("اكتب رسالتك…", "Write a message…")} placeholderTextColor={WA.muted} multiline textAlign={isRTL ? "right" : "left"} style={[styles.waInput, { writingDirection: direction }]} />
+            <Pressable onPress={onPickImage} disabled={disabled || busy} hitSlop={6} style={({ pressed }) => [styles.waClip, pressed && styles.pressed]}>
+              <Icon name="paperclip" size={18} color={WA.muted} />
+            </Pressable>
+          </View>
+          <Pressable onPress={onRecord} disabled={disabled || busy} style={({ pressed }) => [styles.waRound, pressed && styles.pressed]}>
+            <Icon name="mic" size={18} color="#FFFFFF" />
           </Pressable>
-          <TextInput value={draft} onChangeText={onChange} editable={!disabled && !busy} placeholder={disabled ? t("لا توجد محادثة متاحة", "No conversation available") : t("اكتب رسالتك…", "Write a message…")} placeholderTextColor={colors.mutedForeground} multiline textAlign={isRTL ? "right" : "left"} style={[styles.composerInput, { color: colors.foreground, writingDirection: direction }]} />
-          <Pressable onPress={onRecord} disabled={disabled || busy} style={({ pressed }) => [styles.composerAction, pressed && styles.pressed]}>
-            <Icon name="mic" size={19} color={disabled || busy ? colors.mutedForeground : colors.teal} />
-          </Pressable>
-          <Pressable onPress={onPickImage} disabled={disabled || busy} style={({ pressed }) => [styles.composerAction, pressed && styles.pressed]}>
-            <Icon name="paperclip" size={19} color={disabled || busy ? colors.mutedForeground : colors.teal} />
+          <Pressable onPress={onSend} disabled={disabled || busy || !draft.trim()} style={({ pressed }) => [styles.waRound, pressed && styles.pressed]}>
+            {busy ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Icon name="send" size={18} color="#FFFFFF" />}
           </Pressable>
         </View>
       )}
@@ -1130,34 +1148,35 @@ function ConversationView({
     }
   };
 
+  const listData = pendingVoice.length ? ([...visibleMessages, ...pendingVoice.map((item) => ({ id: item.key, sender_id: userId, created_at: item.createdAt, __pending: item.status }))] as typeof messages) : messages;
+  const insets = useSafeAreaInsets();
   const peerOnline = usePeerOnline(participant.participantId);
   const readByPeer = useChatReceipts(userId, messages as { id?: unknown; sender_id?: unknown }[]);
   return (
-    <Screen scroll={false} contentStyle={styles.conversationScreen}>
+    <Screen scroll={false} contentStyle={[styles.conversationScreen, { paddingTop: insets.top, backgroundColor: WA.bg }]}>
       <KeyboardAvoidingView behavior="padding" style={styles.keyboardRoot} keyboardVerticalOffset={0}>
-        <View style={[styles.chatHeader, { backgroundColor: colors.card, borderColor: colors.border, flexDirection: isRTL ? "row-reverse" : "row" }]}>
-          <Pressable
-            testID="back-button"
-            hitSlop={8}
-            onPress={() => { if (router.canGoBack()) onBack(); else router.replace("/(tabs)"); }}
-            style={({ pressed }) => [styles.chatHeaderBack, { backgroundColor: colors.background, borderColor: colors.border }, pressed && styles.pressed]}
-          >
-            <Icon name={isRTL ? "arrow-right" : "arrow-left"} size={18} color={colors.primary} />
-          </Pressable>
-          <View style={[styles.chatHeaderAvatar, { backgroundColor: colors.navySoft, borderColor: colors.border }]}>
-            <ParticipantAvatar uri={participant.avatarUrl} initialsText={participant.avatar} color={colors.primary} />
-          </View>
-          <View style={[styles.chatHeaderCopy, { alignItems: isRTL ? "flex-end" : "flex-start" }]}>
-            <Text style={[styles.chatHeaderName, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>{participant.name}</Text>
-            <View style={[styles.chatHeaderStatus, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
-              <View style={[styles.onlineDot, { backgroundColor: peerOnline ? colors.teal : colors.mutedForeground, opacity: peerOnline ? 1 : 0.45 }]} />
-              <Text style={[styles.conversationMetaText, { color: peerOnline ? colors.teal : colors.mutedForeground, writingDirection: direction }]}>{peerOnline ? t("متصل الآن", "Online") : t("غير متصل", "Offline")}</Text>
+        <BrandGradient style={styles.waThreadHead}>
+          <View style={[styles.waThreadHeadRow, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
+            <Pressable
+              testID="back-button"
+              hitSlop={8}
+              onPress={() => { if (router.canGoBack()) onBack(); else router.replace("/(tabs)"); }}
+              style={({ pressed }) => [styles.waBack, pressed && styles.pressed]}
+            >
+              <Icon name={isRTL ? "arrow-right" : "arrow-left"} size={20} color="#FFFFFF" />
+            </Pressable>
+            <View style={styles.waThreadAvatar}>
+              <ParticipantAvatar uri={participant.avatarUrl} initialsText={participant.avatar} color="#FFFFFF" radius={19} />
             </View>
-            <Text style={[styles.chatHeaderMeta, { color: colors.mutedForeground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>
-              {participant.roleLabel === "معلم" ? t("معلم", "Teacher") : t("طالب", "Student")} · {participant.subject || t("مادة غير محددة", "Subject unavailable")} · {dateLabel(participant.scheduledAt, locale)} · {bookingStatusLabel(participant.bookingStatus, participant.sessionStatus, t)}
-            </Text>
+            <View style={[styles.chatHeaderCopy, { alignItems: isRTL ? "flex-end" : "flex-start" }]}>
+              <Text style={[styles.waThreadName, { writingDirection: direction, textAlign: isRTL ? "right" : "left", alignSelf: "stretch" }]} numberOfLines={1}>{participant.name}</Text>
+              <View style={[styles.waStatusRow, { flexDirection: isRTL ? "row-reverse" : "row", alignSelf: "stretch", justifyContent: isRTL ? "flex-end" : "flex-start" }]}>
+                <View style={[styles.waStatusDot, { backgroundColor: peerOnline ? "#7FE0B8" : "rgba(255,255,255,0.5)" }]} />
+                <Text style={[styles.waStatusText, { writingDirection: direction }]}>{peerOnline ? t("متصل الآن", "Online") : t("غير متصل", "Offline")}</Text>
+              </View>
+            </View>
           </View>
-        </View>
+        </BrandGradient>
         {canCall ? (
           <View style={styles.callActions}>
             <Pressable
@@ -1191,7 +1210,7 @@ function ConversationView({
           <Pressable
             testID="unblock-user"
             onPress={() => void unblockUser(userId, participant.participantId).then(() => setBlockedIds((current) => { const next = new Set(current); next.delete(participant.participantId); return next; })).catch(() => undefined)}
-            style={{ padding: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, marginBottom: 8 }}
+            style={{ padding: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, marginBottom: 8, marginHorizontal: 10 }}
           >
             <Text style={{ color: colors.foreground, textAlign: "center", fontSize: 11 }}>{t("لقد حظرت هذا المستخدم. اضغط لإلغاء الحظر.", "You blocked this user. Tap to unblock.")}</Text>
           </Pressable>
@@ -1199,52 +1218,65 @@ function ConversationView({
         <FlatList
           ref={listRef}
           style={styles.messageListFrame}
-          data={pendingVoice.length ? ([...visibleMessages, ...pendingVoice.map((item) => ({ id: item.key, sender_id: userId, created_at: item.createdAt, __pending: item.status }))] as typeof messages) : messages}
+          data={listData}
           keyExtractor={(item, index) => String(item.id || `${item.created_at}-${index}`)}
-          renderItem={({ item }) => {
+          renderItem={({ item, index }) => {
             const outgoing = String(item.sender_id) === userId;
             const pendingStatus = (item as { __pending?: "uploading" | "failed" }).__pending;
+            const prev = index > 0 ? listData[index - 1] : undefined;
+            const showDay = !prev || dayLabel(prev.created_at, locale) !== dayLabel(item.created_at, locale);
+            const dayChip = showDay ? (
+              <View style={styles.waDayWrap}><View style={styles.waDayChip}><Text style={styles.waDayText}>{dayLabel(item.created_at, locale)}</Text></View></View>
+            ) : null;
             if (pendingStatus) {
               const pendingKey = String(item.id);
               return (
-                <View style={[styles.messageRow, { alignItems: "flex-end" }]}>
-                  <View style={[styles.messageBubble, { backgroundColor: colors.primary, borderColor: colors.primary, opacity: pendingStatus === "uploading" ? 0.65 : 1 }]}>
-                    <Text style={[styles.messageSender, { color: colors.tint }]}>{t("أنت", "You")}</Text>
-                    <View style={{ flexDirection: isRTL ? "row-reverse" : "row", alignItems: "center", gap: 8, minWidth: 160 }}>
-                      {pendingStatus === "uploading" ? <ActivityIndicator size="small" color={colors.primaryForeground} /> : <Icon name="alert-circle" size={18} color={colors.primaryForeground} />}
-                      <Text style={[styles.messageText, { color: colors.primaryForeground, writingDirection: direction }]}>
-                        {pendingStatus === "uploading" ? t("جارٍ إرسال الرسالة الصوتية…", "Sending voice message…") : t("تعذر إرسال الرسالة الصوتية", "Voice message failed")}
-                      </Text>
-                    </View>
-                    {pendingStatus === "failed" ? (
-                      <View style={{ flexDirection: isRTL ? "row-reverse" : "row", gap: 14, marginTop: 8 }}>
-                        <Pressable onPress={() => { const entry = pendingVoice.find((p) => p.key === pendingKey); if (entry) void runPendingVoice(pendingKey, entry.asset); }}>
-                          <Text style={[styles.messageDate, { color: colors.primaryForeground, fontFamily: "Inter_700Bold" }]}>{t("إعادة المحاولة", "Retry")}</Text>
-                        </Pressable>
-                        <Pressable onPress={() => setPendingVoice((current) => current.filter((p) => p.key !== pendingKey))}>
-                          <Text style={[styles.messageDate, { color: colors.tint }]}>{t("حذف", "Delete")}</Text>
-                        </Pressable>
+                <View>
+                  {dayChip}
+                  <View style={[styles.waRow, { alignItems: "flex-start" }]}>
+                    <View style={[styles.waBubble, styles.waBubbleOut, { opacity: pendingStatus === "uploading" ? 0.65 : 1 }]}>
+                      <Text style={[styles.waSender, { color: WA.outSub, textAlign: "right" }]}>{t("أنت", "You")}</Text>
+                      <View style={{ flexDirection: isRTL ? "row-reverse" : "row", alignItems: "center", gap: 8, minWidth: 160 }}>
+                        {pendingStatus === "uploading" ? <ActivityIndicator size="small" color={WA.teal} /> : <Icon name="alert-circle" size={18} color={colors.destructive} />}
+                        <Text style={[styles.waText, { writingDirection: direction }]}>
+                          {pendingStatus === "uploading" ? t("جارٍ إرسال الرسالة الصوتية…", "Sending voice message…") : t("تعذر إرسال الرسالة الصوتية", "Voice message failed")}
+                        </Text>
                       </View>
-                    ) : null}
+                      {pendingStatus === "failed" ? (
+                        <View style={{ flexDirection: isRTL ? "row-reverse" : "row", gap: 14, marginTop: 8 }}>
+                          <Pressable onPress={() => { const entry = pendingVoice.find((p) => p.key === pendingKey); if (entry) void runPendingVoice(pendingKey, entry.asset); }}>
+                            <Text style={[styles.waTime, { color: WA.navy, fontFamily: "Inter_700Bold" }]}>{t("إعادة المحاولة", "Retry")}</Text>
+                          </Pressable>
+                          <Pressable onPress={() => setPendingVoice((current) => current.filter((p) => p.key !== pendingKey))}>
+                            <Text style={[styles.waTime, { color: WA.outSub }]}>{t("حذف", "Delete")}</Text>
+                          </Pressable>
+                        </View>
+                      ) : null}
+                    </View>
                   </View>
                 </View>
               );
             }
             return (
-              <View style={[styles.messageRow, { alignItems: outgoing ? "flex-end" : "flex-start" }]}>
-                <View style={[styles.messageBubble, { backgroundColor: outgoing ? colors.primary : colors.card, borderColor: outgoing ? colors.primary : colors.border }]}>
-                  <Text style={[styles.messageSender, { color: outgoing ? colors.tint : colors.teal }]}>
-                    {outgoing ? t("أنت", "You") : participant.name}
-                  </Text>
-                  <MessageAttachment message={item} outgoing={outgoing} />
-                  {text(item, "content") && !attachmentLabel(item.file_type, item.file_name) ? <Text style={[styles.messageText, { color: outgoing ? colors.primaryForeground : colors.foreground }]}>{text(item, "content")}</Text> : null}
-                  <Text style={[styles.messageDate, { color: outgoing ? colors.tint : colors.mutedForeground }]}>{dateLabel(item.created_at, locale)}{outgoing ? (readByPeer.has(String(item.id)) ? "  ✓✓" : "  ✓") : ""}</Text>
-                  {!outgoing ? (
-                    <Pressable testID="message-report-button" accessibilityLabel={t("إبلاغ أو حظر", "Report or block")} hitSlop={8} onPress={() => openMessageActions(item)} style={{ alignSelf: "flex-end", flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 }}>
-                      <Icon name="flag" size={12} color={colors.mutedForeground} />
-                      <Text style={{ fontSize: 10, color: colors.mutedForeground }}>{t("إبلاغ / حظر", "Report / Block")}</Text>
-                    </Pressable>
-                  ) : null}
+              <View>
+                {dayChip}
+                <View style={[styles.waRow, { alignItems: outgoing ? "flex-start" : "flex-end" }]}>
+                  <View style={[styles.waBubble, outgoing ? styles.waBubbleOut : styles.waBubbleIn]}>
+                    <Text style={[styles.waSender, { color: outgoing ? WA.outSub : WA.teal }]}>
+                      {outgoing ? t("أنت", "You") : participant.name}
+                    </Text>
+                    <MessageAttachment message={item} outgoing={false} />
+                    {text(item, "content") && !attachmentLabel(item.file_type, item.file_name) ? <Text style={styles.waText}>{text(item, "content")}</Text> : null}
+                    <View style={styles.waFoot}>
+                      <Text style={styles.waTime}>{bookingTimeLabel(item.created_at, locale)}{outgoing ? <Text style={{ color: WA.teal, fontFamily: "Inter_700Bold" }}>{readByPeer.has(String(item.id)) ? "  ✓✓" : "  ✓"}</Text> : null}</Text>
+                      {!outgoing ? (
+                        <Pressable testID="message-report-button" accessibilityLabel={t("إبلاغ أو حظر", "Report or block")} hitSlop={8} onPress={() => openMessageActions(item)} style={styles.waReport}>
+                          <Icon name="flag" size={10} color={WA.muted} />
+                          <Text style={styles.waReportText}>{t("إبلاغ / حظر", "Report / Block")}</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
                 </View>
               </View>
             );
@@ -1318,6 +1350,7 @@ function ConversationView({
 
 export default function MessagesScreen() {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { t, direction, formatNumber } = useAppPreferences();
   const isRTL = direction === "rtl";
   const { user } = useAuth();
@@ -1412,7 +1445,7 @@ export default function MessagesScreen() {
       const bookingResult = await Promise.race([
         client
           .from("bookings")
-          .select("id, student_id, teacher_id, subject_id, status, session_status, scheduled_at, created_at")
+          .select("id, student_id, teacher_id, subject_id, subjects(name), status, session_status, scheduled_at, created_at")
           .or(`student_id.eq.${user.id},teacher_id.eq.${user.id}`)
           .order("scheduled_at", { ascending: false }),
         bookingTimeout,
@@ -1590,7 +1623,7 @@ export default function MessagesScreen() {
         // correct if the source order changes.
         if (new Date(text(booking, "scheduled_at", "created_at")).getTime() > new Date(existing.scheduledAt).getTime()) {
           existing.bookingId = bookingId;
-          existing.subject = text(booking, "subject");
+          existing.subject = bookingSubject(booking);
           existing.scheduledAt = text(booking, "scheduled_at", "created_at");
           existing.bookingStatus = text(booking, "status");
           existing.sessionStatus = text(booking, "session_status");
@@ -1604,7 +1637,7 @@ export default function MessagesScreen() {
           avatar: initials(name),
           avatarUrl: text(profile, "avatar_url") || null,
           bookingId,
-          subject: text(booking, "subject"),
+          subject: bookingSubject(booking),
           scheduledAt: text(booking, "scheduled_at", "created_at"),
           bookingStatus: text(booking, "status"),
           sessionStatus: text(booking, "session_status"),
@@ -1795,89 +1828,78 @@ export default function MessagesScreen() {
     );
   }
 
+  const rowDir = isRTL ? ("row-reverse" as const) : ("row" as const);
+  const chipOptions = [
+    { value: "all" as const, label: t("الكل", "All") },
+    { value: "unread" as const, label: t("غير مقروءة", "Unread") },
+    { value: "active" as const, label: t("نشطة", "Active") },
+  ];
   return (
-    <Screen>
-      <Header title={t("الرسائل", "Messages")} eyebrow={t("تواصل داخل أجيال المعرفة", "Connect inside Ajyal Knowledge")} avatarText={user?.email?.slice(0, 1)} onAvatar={() => router.push("/profile")} />
-      <DepthCard wrapperStyle={styles.introCardWrap} surfaceStyle={isRTL ? { ...styles.introCard, flexDirection: "row-reverse" as const } : styles.introCard} surfaceColor={colors.navySoft} depthColor={colors.tealSoft} borderColor={colors.border}>
-        <View style={[styles.introIcon, { backgroundColor: colors.primary }]}><Icon name="message-circle" size={18} color={colors.primaryForeground} /></View>
-        <View style={[styles.introCopy, { alignItems: isRTL ? "flex-end" : "flex-start" }]}>
-          <Text style={[styles.introTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("رسائلك التعليمية", "Your learning messages")}</Text>
+    <Screen contentStyle={{ paddingHorizontal: 0, paddingTop: insets.top, backgroundColor: WA.bg }}>
+      <BrandGradient style={styles.waListHead}>
+        <View style={[styles.waHeadRow, { flexDirection: rowDir }]}>
+          <View style={styles.waLogoBox}><Image source={BRAND_ICON} style={styles.waLogo} resizeMode="contain" tintColor="#FFFFFF" /></View>
+          <View style={[styles.waHeadCopy, { alignItems: isRTL ? "flex-end" : "flex-start" }]}>
+            <Text style={[styles.waBrandName, { writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("أجيال المعرفة", "Ajyal Knowledge")}</Text>
+            <Text style={[styles.waBrandTag, { writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("نتعلم اليوم، نصنع الغد", "Learn today, shape tomorrow")}</Text>
+          </View>
+          <Pressable onPress={() => void load({ showLoading: false })} disabled={loading} hitSlop={8} style={({ pressed }) => [styles.waRefresh, pressed && styles.pressed]}>
+            <Icon name="refresh-cw" size={16} color={loading ? "rgba(255,255,255,0.5)" : "#FFFFFF"} />
+          </Pressable>
         </View>
-      </DepthCard>
-
-      <DepthCard wrapperStyle={styles.searchPanelWrap} surfaceStyle={styles.searchPanel} surfaceColor={colors.card} depthColor={colors.navySoft} borderColor={colors.border}>
-        <View style={[styles.searchInputWrap, { backgroundColor: colors.background, borderColor: colors.border, flexDirection: isRTL ? "row-reverse" : "row" }]}>
-          <Icon name="search" size={18} color={colors.mutedForeground} />
+        <View style={[styles.waSearch, { flexDirection: rowDir }]}>
+          <Icon name="search" size={16} color="rgba(255,255,255,0.75)" />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder={t("ابحث باسم المعلم أو الطالب أو الرسالة", "Search by participant or message")}
-            placeholderTextColor={colors.mutedForeground}
+            placeholderTextColor="rgba(255,255,255,0.7)"
             returnKeyType="search"
             clearButtonMode="never"
-            style={[styles.searchInput, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}
+            style={[styles.waSearchInput, { writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}
           />
           {searchQuery ? (
             <Pressable onPress={() => setSearchQuery("")} hitSlop={8} style={styles.searchClear}>
-              <Icon name="x" size={15} color={colors.mutedForeground} />
+              <Icon name="x" size={15} color="rgba(255,255,255,0.8)" />
             </Pressable>
           ) : null}
         </View>
-        <View style={[styles.filterRow, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
-          <View style={[styles.filterLabel, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
-            <Icon name="sliders" size={14} color={colors.teal} />
-            <Text style={[styles.filterLabelText, { color: colors.mutedForeground, writingDirection: direction }]}>{t("عرض", "View")}</Text>
-          </View>
-          {[
-            { value: "all" as const, label: t("الكل", "All") },
-            { value: "unread" as const, label: t("غير مقروءة", "Unread") },
-            { value: "active" as const, label: t("نشطة", "Active") },
-          ].map((filter) => {
-            const selectedFilter = messageFilter === filter.value;
-            return (
-              <Pressable
-                key={filter.value}
-                onPress={() => setMessageFilter(filter.value)}
-                style={({ pressed }) => [
-                  styles.filterChip,
-                  { backgroundColor: selectedFilter ? colors.tealSoft : colors.background, borderColor: selectedFilter ? colors.teal : colors.border },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={[styles.filterChipText, { color: selectedFilter ? colors.teal : colors.mutedForeground, writingDirection: direction }]}>{filter.label}</Text>
-              </Pressable>
-            );
-          })}
+      </BrandGradient>
+      <View style={[styles.waChipsRow, { flexDirection: rowDir }]}>
+        <View style={[styles.waChipsLabel, { flexDirection: rowDir }]}>
+          <Icon name="sliders" size={13} color={WA.teal} />
+          <Text style={[styles.waChipsLabelText, { writingDirection: direction }]}>{t("عرض", "View")}</Text>
         </View>
-      </DepthCard>
-
-      <View style={[styles.sectionHeader, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
-        <View style={[styles.sectionTitleWrap, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
-          <View style={[styles.sectionMark, { backgroundColor: colors.accent }]} />
-          <Text style={[styles.sectionTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("المحادثات", "Conversations")}</Text>
-        </View>
-        <View style={[styles.sectionActions, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
-          <Text style={[styles.sectionCount, { color: colors.mutedForeground, writingDirection: direction, textAlign: isRTL ? "left" : "right" }]}>{formatNumber(visibleParticipants.length)} / {formatNumber(participants.length)}</Text>
-          <Pressable onPress={() => void load({ showLoading: false })} disabled={loading} hitSlop={8} style={({ pressed }) => [styles.refreshButton, pressed && styles.pressed]}>
-            <Icon name="refresh-cw" size={15} color={loading ? colors.muted : colors.teal} />
-          </Pressable>
-        </View>
+        {chipOptions.map((filter) => {
+          const on = messageFilter === filter.value;
+          return (
+            <Pressable key={filter.value} onPress={() => setMessageFilter(filter.value)} style={({ pressed }) => [styles.waChip, { backgroundColor: on ? WA.tealSoft : WA.bg, borderColor: on ? WA.teal : WA.border }, pressed && styles.pressed]}>
+              <Text style={[styles.waChipText, { color: on ? WA.teal : WA.muted, writingDirection: direction }]}>{filter.label}</Text>
+            </Pressable>
+          );
+        })}
       </View>
-      {loading ? <View style={styles.loading}><ActivityIndicator color={colors.teal} /><Text style={[styles.loadingText, { color: colors.mutedForeground, writingDirection: direction }]}>{t("جارٍ تحميل محادثاتك…", "Loading your conversations…")}</Text></View>
-        : error ? <EmptyState icon="alert-circle" title={t("تعذر تحميل الرسائل", "Could not load messages")} body={t("تحقق من الاتصال ثم حاول مرة أخرى.", "Check your connection and try again.")} action={t("إعادة المحاولة", "Try again")} onAction={() => void load()} />
-          : !participants.length ? <EmptyState icon="message-circle" title={t("لا توجد محادثات بعد", "No conversations yet")} body={t("ستظهر هنا محادثة كل معلم أو طالب عند وجود حجز مرتبط.", "A conversation will appear here when there is a related booking.")} />
-            : !visibleParticipants.length ? <EmptyState icon="search" title={t("لا توجد نتائج مطابقة", "No matching conversations")} body={t("جرّب تغيير كلمة البحث أو الفلتر.", "Try a different search term or filter.")} action={t("مسح البحث", "Clear search")} onAction={() => { setSearchQuery(""); setMessageFilter("all"); }} />
-              : visibleParticipants.map((participant) => <ParticipantRow key={participant.id} item={participant} onPress={() => setSelectedId(participant.id)} />)}
-      <DepthCard wrapperStyle={styles.safetyNoteWrap} surfaceStyle={styles.safetyNote} surfaceColor={colors.card} depthColor={colors.tealSoft} borderColor={colors.border}>
-        <Icon name="shield" size={15} color={colors.teal} />
-        <Text style={[styles.safetyText, { color: colors.mutedForeground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("محادثاتك محمية داخل المنصة، ويمكنك مشاركة النصوص والصور وملفات PDF والرسائل الصوتية بأمان.", "Your conversations stay protected in the platform. Share text, images, PDFs, and voice notes safely.")}</Text>
-      </DepthCard>
+      <View style={[styles.waSection, { flexDirection: rowDir }]}>
+        <Text style={[styles.waSectionTitle, { writingDirection: direction }]}>{t("المحادثات", "Conversations")}</Text>
+        <Text style={styles.waSectionCount}>{formatNumber(visibleParticipants.length)} / {formatNumber(participants.length)}</Text>
+      </View>
+      <View style={styles.waListBody}>
+        {loading ? <View style={styles.loading}><ActivityIndicator color={colors.teal} /><Text style={[styles.loadingText, { color: colors.mutedForeground, writingDirection: direction }]}>{t("جارٍ تحميل محادثاتك…", "Loading your conversations…")}</Text></View>
+          : error ? <EmptyState icon="alert-circle" title={t("تعذر تحميل الرسائل", "Could not load messages")} body={t("تحقق من الاتصال ثم حاول مرة أخرى.", "Check your connection and try again.")} action={t("إعادة المحاولة", "Try again")} onAction={() => void load()} />
+            : !participants.length ? <EmptyState icon="message-circle" title={t("لا توجد محادثات بعد", "No conversations yet")} body={t("ستظهر هنا محادثة كل معلم أو طالب عند وجود حجز مرتبط.", "A conversation will appear here when there is a related booking.")} />
+              : !visibleParticipants.length ? <EmptyState icon="search" title={t("لا توجد نتائج مطابقة", "No matching conversations")} body={t("جرّب تغيير كلمة البحث أو الفلتر.", "Try a different search term or filter.")} action={t("مسح البحث", "Clear search")} onAction={() => { setSearchQuery(""); setMessageFilter("all"); }} />
+                : visibleParticipants.map((participant) => <ParticipantRow key={participant.id} item={participant} onPress={() => setSelectedId(participant.id)} />)}
+      </View>
+      <View style={[styles.waSafety, { flexDirection: rowDir }]}>
+        <Icon name="shield" size={14} color={WA.teal} />
+        <Text style={[styles.waSafetyText, { writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("محادثاتك محمية داخل المنصة، ويمكنك مشاركة النصوص والصور وملفات PDF والرسائل الصوتية بأمان.", "Your conversations stay protected in the platform. Share text, images, PDFs, and voice notes safely.")}</Text>
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  conversationScreen: { flex: 1, paddingHorizontal: 14 },
+  conversationScreen: { flex: 1, paddingHorizontal: 0 },
   keyboardRoot: { flex: 1, minHeight: 0 },
   depthCardWrap: { position: "relative", overflow: "visible" },
   depthCardBackplate: { position: "absolute", left: 2, right: -2, top: 4, bottom: -4, borderWidth: 1, borderRadius: 18, opacity: 0.95 },
@@ -1946,7 +1968,7 @@ const styles = StyleSheet.create({
   chatHeaderStatus: { alignItems: "center", gap: 5 },
   chatHeaderMeta: { width: "100%", fontSize: 9, lineHeight: 14, fontFamily: "Inter_400Regular", marginTop: 1 },
   conversationMetaText: { fontSize: 10, fontFamily: "Inter_500Medium", writingDirection: "rtl" },
-  callActions: { flexDirection: "row", gap: 7, marginBottom: 9 },
+  callActions: { flexDirection: "row", gap: 7, marginHorizontal: 10, marginVertical: 8 },
   callAction: { flex: 1, minHeight: 42, borderWidth: 1, borderRadius: 14, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6, paddingHorizontal: 7 },
   callActionText: { fontSize: 10, fontFamily: "Inter_700Bold", writingDirection: "rtl" },
   phoneModalBackdrop: { flex: 1, justifyContent: "flex-end" },
@@ -1973,10 +1995,10 @@ const styles = StyleSheet.create({
   phoneModalPrimaryText: { fontSize: 12, fontFamily: "Inter_700Bold", writingDirection: "rtl" },
   phoneModalSecondary: { flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   phoneModalSecondaryText: { fontSize: 12, fontFamily: "Inter_600SemiBold", writingDirection: "rtl" },
-  instantSessionButton: { minHeight: 42, borderWidth: 1, borderRadius: 14, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 7, marginBottom: 9 },
+  instantSessionButton: { minHeight: 38, borderWidth: 1, borderRadius: 14, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 7, marginHorizontal: 10, marginVertical: 8 },
   instantSessionButtonText: { fontSize: 11, fontFamily: "Inter_700Bold", writingDirection: "rtl" },
   messageListFrame: { flex: 1, minHeight: 0 },
-  messageList: { flexGrow: 1, justifyContent: "flex-end", paddingTop: 10, paddingBottom: 12, paddingHorizontal: 2 },
+  messageList: { flexGrow: 1, justifyContent: "flex-end", paddingTop: 4, paddingBottom: 6, paddingHorizontal: 10 },
   messageListEmpty: { justifyContent: "center" },
   messageRow: { width: "100%", marginBottom: 9 },
   messageBubble: { maxWidth: "92%", minWidth: 120, borderWidth: 1, borderRadius: 17, padding: 11 },
@@ -1989,7 +2011,7 @@ const styles = StyleSheet.create({
   emptyConversationBody: { textAlign: "center", writingDirection: "rtl", fontSize: 11, fontFamily: "Inter_400Regular", marginTop: 6 },
   historyRetryButton: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 18, borderRadius: 13, marginTop: 14 },
   historyRetryText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
-  composerWrap: { paddingTop: 8, paddingBottom: 4 },
+  composerWrap: { paddingHorizontal: 10, paddingVertical: 8 },
   composer: { minHeight: 57, borderWidth: 1, borderRadius: 18, padding: 7, flexDirection: "row", alignItems: "flex-end", gap: 4, width: "100%" },
   composerInput: { flex: 1, minHeight: 39, maxHeight: 90, paddingHorizontal: 8, paddingVertical: 8, fontSize: 12, fontFamily: "Inter_400Regular", writingDirection: "rtl" },
   composerAction: { width: 35, height: 39, alignItems: "center", justifyContent: "center" },
@@ -2026,5 +2048,59 @@ const styles = StyleSheet.create({
   voiceBars: { height: 28, flexDirection: "row", alignItems: "center", gap: 3 },
   voiceBar: { width: 4, borderRadius: 3 },
   voiceTime: { textAlign: "right", fontSize: 9, fontFamily: "Inter_400Regular", marginTop: 2 },
+  waListHead: { paddingHorizontal: 14, paddingVertical: 12, overflow: "hidden" },
+  waHeadRow: { alignItems: "center", gap: 9, marginBottom: 10 },
+  waLogoBox: { width: 32, height: 32, borderRadius: 11, backgroundColor: "rgba(255,255,255,0.16)", alignItems: "center", justifyContent: "center" },
+  waLogo: { width: 19, height: 19, resizeMode: "contain" },
+  waHeadCopy: { flex: 1 },
+  waBrandName: { alignSelf: "stretch", fontSize: 15, fontFamily: "Inter_700Bold", color: "#FFFFFF" },
+  waBrandTag: { alignSelf: "stretch", fontSize: 9.5, fontFamily: "Inter_400Regular", color: "rgba(255,255,255,0.75)" },
+  waRefresh: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
+  waSearch: { minHeight: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.14)", borderWidth: 1, borderColor: "rgba(255,255,255,0.2)", alignItems: "center", gap: 8, paddingHorizontal: 12 },
+  waSearchInput: { flex: 1, minHeight: 34, paddingVertical: 4, fontSize: 11, fontFamily: "Inter_400Regular", color: "#FFFFFF" },
+  waChipsRow: { alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: "#FFFFFF", borderBottomWidth: 1, borderBottomColor: "#E4E9EF" },
+  waChipsLabel: { alignItems: "center", gap: 4 },
+  waChipsLabelText: { fontSize: 10, fontFamily: "Inter_500Medium", color: "#6B7A8D" },
+  waChip: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 3 },
+  waChipText: { fontSize: 10, fontFamily: "Inter_600SemiBold" },
+  waSection: { alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 8, backgroundColor: "#F4F6F8" },
+  waSectionTitle: { fontSize: 11, fontFamily: "Inter_700Bold", color: "#6B7A8D" },
+  waSectionCount: { fontSize: 10, fontFamily: "Inter_400Regular", color: "#6B7A8D" },
+  waListBody: { backgroundColor: "#FFFFFF" },
+  waListRow: { alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "#FFFFFF", borderBottomWidth: 1, borderBottomColor: "#EEF1F5" },
+  waListAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#EDF3FB", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  waListName: { alignSelf: "stretch", fontSize: 13.5, fontFamily: "Inter_700Bold", color: "#152238" },
+  waListPreview: { alignSelf: "stretch", fontSize: 11.5, marginTop: 2 },
+  waListMeta: { alignItems: "center", gap: 4 },
+  waListTime: { fontSize: 9.5, fontFamily: "Inter_400Regular" },
+  waListBadge: { minWidth: 19, height: 19, borderRadius: 10, backgroundColor: "#2E9E79", alignItems: "center", justifyContent: "center", paddingHorizontal: 5 },
+  waSafety: { margin: 10, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E4E9EF", borderRadius: 14, padding: 11, alignItems: "center", gap: 7 },
+  waSafetyText: { flex: 1, fontSize: 9.5, lineHeight: 15, fontFamily: "Inter_400Regular", color: "#6B7A8D" },
+  waThreadHead: { paddingHorizontal: 12, paddingVertical: 10, overflow: "hidden" },
+  waThreadHeadRow: { alignItems: "center", gap: 10 },
+  waBack: { alignItems: "center", justifyContent: "center" },
+  waThreadAvatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: "rgba(255,255,255,0.16)", borderWidth: 1, borderColor: "rgba(255,255,255,0.25)", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  waThreadName: { fontSize: 14, fontFamily: "Inter_700Bold", color: "#FFFFFF" },
+  waStatusRow: { alignItems: "center", gap: 5 },
+  waStatusDot: { width: 6, height: 6, borderRadius: 3 },
+  waStatusText: { fontSize: 10, fontFamily: "Inter_400Regular", color: "#D9F2E8" },
+  waDayWrap: { alignItems: "center", marginTop: 6, marginBottom: 10 },
+  waDayChip: { backgroundColor: "#FFFFFF", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 4, shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  waDayText: { fontSize: 9.5, fontFamily: "Inter_400Regular", color: "#6B7A8D" },
+  waRow: { width: "100%", marginBottom: 6 },
+  waBubble: { maxWidth: "82%", paddingTop: 7, paddingHorizontal: 9, paddingBottom: 6, shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 1, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  waBubbleIn: { backgroundColor: "#FFFFFF", borderTopLeftRadius: 12, borderTopRightRadius: 12, borderBottomLeftRadius: 12, borderBottomRightRadius: 3 },
+  waBubbleOut: { backgroundColor: "#DCE7F7", borderTopLeftRadius: 12, borderTopRightRadius: 12, borderBottomRightRadius: 12, borderBottomLeftRadius: 3 },
+  waSender: { textAlign: "right", writingDirection: "rtl", fontSize: 9, fontFamily: "Inter_700Bold", marginBottom: 2 },
+  waText: { textAlign: "right", writingDirection: "rtl", fontSize: 12.5, lineHeight: 19, fontFamily: "Inter_400Regular", color: "#152238" },
+  waFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 3 },
+  waTime: { fontSize: 9, fontFamily: "Inter_400Regular", color: "#6B7A8D" },
+  waReport: { flexDirection: "row", alignItems: "center", gap: 3 },
+  waReportText: { fontSize: 9, fontFamily: "Inter_400Regular", color: "#6B7A8D" },
+  waComposerRow: { alignItems: "center", gap: 7 },
+  waField: { flex: 1, minHeight: 44, borderRadius: 22, backgroundColor: "#FFFFFF", alignItems: "center", gap: 8, paddingHorizontal: 12, shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  waInput: { flex: 1, minHeight: 40, maxHeight: 90, paddingVertical: 8, fontSize: 12.5, fontFamily: "Inter_400Regular", color: "#152238" },
+  waClip: { alignItems: "center", justifyContent: "center" },
+  waRound: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#2E9E79", alignItems: "center", justifyContent: "center" },
   pressed: { opacity: 0.72 },
 });
