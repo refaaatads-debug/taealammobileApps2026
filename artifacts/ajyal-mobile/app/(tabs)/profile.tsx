@@ -9,6 +9,16 @@ import { useColors } from "@/hooks/useColors";
 import { useAjyal } from "@/hooks/useAjyal";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import PhoneChangeCodePrompt from "@/components/PhoneChangeCodePrompt";
+import {
+  confirmPhoneChange,
+  currentAuthPhoneLocal,
+  isDuplicatePhoneError,
+  isValidSaudiMobile,
+  localPhoneDigits,
+  startPhoneChangeVerification,
+  type PhoneAuthClient,
+} from "@/lib/phoneChangeVerification";
 import { withTimeout } from "@/lib/asyncTimeout";
 import { PRIVATE_FILE_REFRESH_MS } from "@/lib/privateFiles";
 import { useAppPreferences } from "@/contexts/AppPreferencesContext";
@@ -160,6 +170,10 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
   const [teacherProfileId, setTeacherProfileId] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
+  const [savedPhone, setSavedPhone] = useState("");
+  const [phoneVerify, setPhoneVerify] = useState<string | null>(null);
+  const [phoneVerifyError, setPhoneVerifyError] = useState<string | null>(null);
+  const [phoneVerifying, setPhoneVerifying] = useState(false);
   const [studentStage, setStudentStage] = useState("");
   const [notifyBefore, setNotifyBefore] = useState(true);
   const [notifyAfter, setNotifyAfter] = useState(true);
@@ -236,6 +250,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
       );
       setFullName(data.fullName);
       setPhone(data.phone);
+      setSavedPhone(data.phone);
       setStudentStage(data.studentStage);
       setNotifyBefore(data.notifyBefore);
       setNotifyAfter(data.notifyAfter);
@@ -301,6 +316,11 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
       Alert.alert(t("الحقل مطلوب", "Required field"), t("اختر معلم أو معلمة قبل الحفظ.", "Choose male or female teacher before saving."));
       return;
     }
+    const pendingLocal = localPhoneDigits(phone);
+    if (pendingLocal && pendingLocal !== localPhoneDigits(savedPhone) && !isValidSaudiMobile(pendingLocal)) {
+      Alert.alert(t("رقم غير صحيح", "Invalid number"), t("أدخل رقم جوال سعودي صحيح يبدأ بـ 5", "Enter a valid Saudi mobile number starting with 5"));
+      return;
+    }
     setProfileSaveError(null);
     setProfileRefreshError(null);
     setSaving(true);
@@ -312,7 +332,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
         teacherProfileId,
         {
           fullName,
-          phone,
+          phone: savedPhone,
           studentStage,
           notifyBefore,
           notifyAfter,
@@ -331,6 +351,19 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
           selectedSubject,
         },
       );
+      // The new phone is written to the profile only after it proves itself by
+      // SMS code, so the verified number becomes the login phone.
+      if (pendingLocal && pendingLocal !== localPhoneDigits(savedPhone) && supabase) {
+        const authLocal = await currentAuthPhoneLocal(supabase as unknown as PhoneAuthClient);
+        if (authLocal === pendingLocal) {
+          await persistVerifiedPhone(pendingLocal);
+        } else {
+          await startPhoneChangeVerification(supabase as unknown as PhoneAuthClient, pendingLocal);
+          setPhoneVerifyError(null);
+          setPhoneVerify(pendingLocal);
+          return;
+        }
+      }
       try {
         await retryProfile();
         Alert.alert(t("تم الحفظ", "Saved"), t("تم تحديث بيانات حسابك بنجاح.", "Your account details were updated successfully."));
@@ -342,6 +375,44 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
     } finally {
       setSaving(false);
     }
+  };
+
+  /** Writes the phone to the profile after the number verified by SMS code. */
+  const persistVerifiedPhone = async (localDigits: string) => {
+    if (!supabase || !user) return;
+    const { error } = await supabase.from("profiles").update({ phone: `966${localDigits}` }).eq("user_id", user.id);
+    if (error) throw new Error(error.message);
+    setSavedPhone(`966${localDigits}`);
+  };
+
+  const confirmNewPhone = async (code: string) => {
+    if (!phoneVerify || !supabase || !user || phoneVerifying) return;
+    setPhoneVerifying(true);
+    setPhoneVerifyError(null);
+    try {
+      await confirmPhoneChange(supabase as unknown as PhoneAuthClient, phoneVerify, code);
+      await persistVerifiedPhone(phoneVerify);
+      setPhoneVerify(null);
+      try { await retryProfile(); } catch { /* summary refresh is best-effort */ }
+      Alert.alert(t("تم تأكيد الرقم", "Number confirmed"), t("أصبح هذا الرقم هو رقم تسجيل الدخول لحسابك.", "This number is now the sign-in number for your account."));
+    } catch (error) {
+      const m = message(error, "");
+      setPhoneVerifyError(
+        isDuplicatePhoneError(m)
+          ? t("رقم الجوال مسجل في حساب آخر", "This number is registered to another account")
+          : /invalid|expired|token|otp/i.test(m)
+            ? t("الرمز غير صحيح أو منتهي. أعد المحاولة.", "The code is wrong or expired. Try again.")
+            : t("تعذر التحقق من الرمز. حاول مرة أخرى.", "Could not verify the code. Try again."),
+      );
+    } finally {
+      setPhoneVerifying(false);
+    }
+  };
+
+  const cancelPhoneVerify = () => {
+    if (phoneVerifying) return;
+    setPhoneVerify(null);
+    setPhoneVerifyError(null);
   };
 
   const retryProfileRefresh = async () => {
@@ -841,6 +912,19 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
             </Text>
           </View>
         )}
+      </View>
+    </Modal>
+    <Modal testID="phone-change-verify" visible={phoneVerify !== null} transparent animationType="fade" onRequestClose={cancelPhoneVerify}>
+      <View style={styles.logoutOverlay}>
+        <View style={[styles.logoutDialog, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <PhoneChangeCodePrompt
+            phoneLocal={phoneVerify ?? ""}
+            saving={phoneVerifying}
+            error={phoneVerifyError}
+            onConfirm={(code) => void confirmNewPhone(code)}
+            onCancel={cancelPhoneVerify}
+          />
+        </View>
       </View>
     </Modal>
     </>
