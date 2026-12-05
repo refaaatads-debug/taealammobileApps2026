@@ -48,10 +48,13 @@ export default function CompleteProfileScreen({ role, initial, subjects, saving,
   const [localError, setLocalError] = React.useState<string | null>(null);
   const set = (patch: Partial<CompletionValues>) => { setValues((current) => ({ ...current, ...patch })); setLocalError(null); };
 
+  // Phone signup already verified this number (saved to the profile at account creation), so don't ask for it again.
+  const phoneLocked = !teacher && initial.phone.replace(/\D/g, '').length > 0;
+
   const submit = () => {
     if (saving) return;
     if (values.fullName.trim().length < 2) { setLocalError(t('أدخل اسمك الكامل', 'Enter your full name')); return; }
-    if (!teacher && !/^5\d{8}$/.test(values.phone.replace(/\D/g, ''))) { setLocalError(t('أدخل رقم جوال سعودي صحيح يبدأ بـ 5', 'Enter a valid Saudi mobile number starting with 5')); return; }
+    if (!teacher && !phoneLocked && !/^5\d{8}$/.test(values.phone.replace(/\D/g, ''))) { setLocalError(t('أدخل رقم جوال سعودي صحيح يبدأ بـ 5', 'Enter a valid Saudi mobile number starting with 5')); return; }
     if (!teacher && !values.studentStage) { setLocalError(t('اختر المرحلة الدراسية', 'Choose your school stage')); return; }
     if (teacher && !values.gender) { setLocalError(t('اختر معلم أو معلمة', 'Choose male or female teacher')); return; }
     onSubmit({ ...values, phone: values.phone.replace(/\D/g, '') });
@@ -99,8 +102,9 @@ export default function CompleteProfileScreen({ role, initial, subjects, saving,
               <Text style={[styles.label, { color: colors.foreground }]}>{t('رقم الجوال', 'Phone number')}</Text>
               <View style={[styles.phoneRow, { backgroundColor: colors.muted, borderColor: colors.border }]}>
                 <View style={[styles.cc, { backgroundColor: colors.card, borderRightColor: colors.border }]}><Text style={[styles.ccText, { color: colors.foreground }]}>+966</Text></View>
-                <TextInput testID="cp-phone" value={values.phone} onChangeText={(v) => set({ phone: v.replace(/[^\d\s]/g, '').slice(0, 12) })} placeholder="5X XXX XXXX" placeholderTextColor="#A9B4C2" keyboardType="phone-pad" style={[styles.phoneInput, { color: colors.foreground }]} />
+                <TextInput testID="cp-phone" editable={!phoneLocked} selectTextOnFocus={!phoneLocked} value={values.phone} onChangeText={(v) => set({ phone: v.replace(/[^\d\s]/g, '').slice(0, 12) })} placeholder="5X XXX XXXX" placeholderTextColor="#A9B4C2" keyboardType="phone-pad" style={[styles.phoneInput, { color: colors.foreground }]} />
               </View>
+              {phoneLocked ? <Text style={[styles.phoneNote, { color: colors.mutedForeground }]}>{t('سجّلت بهذا الرقم وتم التحقق منه', 'You signed up with this verified number')}</Text> : null}
 
               <Text style={[styles.label, { color: colors.foreground }]}>{t('المرحلة الدراسية', 'School stage')}</Text>
               <View style={styles.chips}>
@@ -143,6 +147,7 @@ const styles = StyleSheet.create({
   phoneRow: { flexDirection: 'row', height: 56, borderRadius: 16, borderWidth: 1, overflow: 'hidden', marginBottom: 14 },
   cc: { paddingHorizontal: 14, justifyContent: 'center', borderRightWidth: 1 },
   ccText: { fontSize: 15, fontFamily: 'Inter_700Bold' },
+  phoneNote: { fontSize: 12, marginTop: -8, marginBottom: 12, textAlign: 'right', fontFamily: 'Inter_400Regular' },
   phoneInput: { flex: 1, paddingHorizontal: 14, fontSize: 19, letterSpacing: 1.5, fontFamily: 'Inter_600SemiBold', textAlign: 'left' },
   chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, height: 40, borderRadius: 14 },
