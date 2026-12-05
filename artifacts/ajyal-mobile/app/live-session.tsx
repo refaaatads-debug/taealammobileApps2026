@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, BackHandler, Easing, Image, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -19,7 +21,7 @@ import {
 } from '@/lib/sessionWhiteboardProtocol';
 import { filterClearedWhiteboardActions, whiteboardActionSignature } from '@/lib/sessionWhiteboardState';
 import { getListBookingRequestsQueryKey, getListMySessionsQueryKey, useGetStudentDashboard, useListMySessions } from '@workspace/api-client-react';
-import { Header, Icon, Screen } from '@/components/AjyalUI';
+import { BRAND_ICON, Header, Icon, Screen } from '@/components/AjyalUI';
 import { supabase } from '@/lib/supabase';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { shouldRedirectFromLiveSession } from '@/lib/liveSessionRoute';
@@ -47,6 +49,34 @@ type LiveSessionLifecycle = SessionLifecycleSnapshot & {
 function formatElapsed(seconds: number): string {
   const safeSeconds = Math.max(0, Math.floor(seconds));
   return `${Math.floor(safeSeconds / 60).toString().padStart(2, '0')}:${(safeSeconds % 60).toString().padStart(2, '0')}`;
+}
+
+/** Session screen design B (approved by the user): light page, gradient hero, white cards. Student-facing states only. */
+const B_BG = '#F4F6F8';
+const B_NAVY = '#173E8C';
+const B_TEAL = '#2E9E79';
+const B_MUTED = '#6B7A8D';
+const B_GREEN = '#16C260';
+const B_AMBER = '#B97A12';
+const B_AMBER_SOFT = '#FDF3E3';
+const B_BLUE_SOFT = '#EDF3FB';
+const B_RED = '#EA3E3E';
+const B_STAGE_H = 186;
+
+/** Soft pulsing status dot used on the session hero and connection row. */
+function PulseDot({ color = B_GREEN }: { color?: string }) {
+  const t = React.useRef(new Animated.Value(1)).current;
+  React.useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(t, { toValue: 0.45, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(t, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [t]);
+  return <Animated.View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color, opacity: t }} />;
 }
 
 export default function LiveSessionScreen() {
@@ -794,10 +824,11 @@ export default function LiveSessionScreen() {
         styles.fullscreenButton,
         fullscreen && { top: Math.max(12, insets.top + 8), left: Math.max(12, insets.left + 8) },
         { backgroundColor: colors.primary + 'E6' },
+        isStudent && !fullscreen && styles.fullscreenButtonB,
         pressed && styles.pressed,
       ]}
     >
-      <Icon name={fullscreen ? 'minimize-2' : 'maximize-2'} size={17} color={colors.primaryForeground} />
+      <Icon name={fullscreen ? 'minimize-2' : isStudent ? 'maximize' : 'maximize-2'} size={isStudent && !fullscreen ? 15 : 17} color={colors.primaryForeground} />
     </Pressable>
   );
 
@@ -834,28 +865,98 @@ export default function LiveSessionScreen() {
   );
 
   return (
-    <Screen>
-      <Header onBack={() => { void closeRoom(); }} avatarText={profile?.displayName?.slice(0, 1)} eyebrow="غرفة الجلسة" title="جلسة مباشرة" onAvatar={() => router.push('/profile')} />
-      <View style={[styles.hero, { backgroundColor: colors.primary }]}>
-        <View style={[styles.heroIcon, { backgroundColor: colors.tealSoft }]}>
-          <Icon name={rtc.connectionState === 'connected' || isSessionCallActive ? 'phone' : 'video'} size={26} color={colors.teal} />
+    <Screen contentStyle={isStudent ? { backgroundColor: B_BG, paddingBottom: 32, paddingHorizontal: 16, flexGrow: 1 } : undefined}>
+      {isStudent ? (
+        <View style={styles.slimHeader}>
+          <Pressable
+            testID="back-button"
+            onPress={() => { if (router.canGoBack()) { void closeRoom(); } else { router.replace('/(tabs)' as never); } }}
+            hitSlop={8}
+            style={({ pressed }) => [styles.slimBack, pressed && styles.pressed]}
+          >
+            <Icon name="chevron-right" size={18} color={B_NAVY} />
+          </Pressable>
+          <View style={[styles.brandCardB, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.brandTileB}>
+              <Image source={BRAND_ICON} style={styles.brandTileLogoB} resizeMode="contain" tintColor="#FFFFFF" />
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.brandNameB}>أجيال المعرفة</Text>
+              <Text style={styles.brandTaglineB}>نتعلم اليوم، نصنع الغد</Text>
+            </View>
+          </View>
         </View>
-        <Text style={[styles.heroTitle, { color: colors.primaryForeground }]}>{rtc.connectionState === 'connected' ? 'الجلسة جارية الآن' : role === 'teacher' ? 'الجلسة تبدأ من الكمبيوتر' : canStudentJoin ? 'المعلم بدأ الجلسة' : 'بانتظار بدء المعلم'}</Text>
-          <Text style={[styles.heroBody, { color: colors.tint }]}>{rtc.connectionState === 'connected' ? 'الصوت متصل بالطرف الآخر عبر Agora.' : role === 'teacher' ? 'لا يمكن بدء جلسة المعلم من الهاتف أو الجهاز اللوحي.' : isSessionCallActive ? `أنت متصل مع ${call?.callerName ?? 'المعلم'}` : canStudentJoin ? 'اضغط على الانضمام للدخول إلى غرفة الشرح.' : session ? `${session.subject} · ${session.duration}` : 'ستظهر تفاصيل الجلسة هنا عند فتحها.'}</Text>
-      </View>
+      ) : (
+        <Header onBack={() => { void closeRoom(); }} avatarText={profile?.displayName?.slice(0, 1)} eyebrow="غرفة الجلسة" title="جلسة مباشرة" onAvatar={() => router.push('/profile')} />
+      )}
+      {isStudent ? (
+        <LinearGradient
+          colors={['#0B78AD', '#025A9C', '#01418A']}
+          locations={[0, 0.5, 1]}
+          start={{ x: 0.2, y: 0 }}
+          end={{ x: 0.8, y: 1 }}
+          style={styles.heroB}
+        >
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(46,158,121,0.55)', 'rgba(17,126,156,0.25)', 'rgba(10,76,143,0)']}
+            locations={[0, 0.45, 1]}
+            start={{ x: 0.9, y: 0 }}
+            end={{ x: 0.2, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.heroBRow}>
+            <View style={styles.heroBIcon}>
+              <Image source={BRAND_ICON} style={styles.heroBLogo} resizeMode="contain" tintColor="#FFFFFF" />
+            </View>
+            <View style={styles.heroBCopy}>
+              <Text style={styles.heroBTitle}>{rtc.connectionState === 'connected' ? 'الجلسة جارية الآن' : canStudentJoin ? 'المعلم بدأ الجلسة' : 'بانتظار بدء المعلم'}</Text>
+              {rtc.connectionState === 'connected' ? null : (
+                <Text style={styles.heroBBody}>{isSessionCallActive ? `أنت متصل مع ${call?.callerName ?? 'المعلم'}` : canStudentJoin ? 'اضغط على الانضمام للدخول إلى غرفة الشرح.' : session ? `${session.subject} · ${session.duration}` : 'ستظهر تفاصيل الجلسة هنا عند فتحها.'}</Text>
+              )}
+            </View>
+            <PulseDot />
+          </View>
+        </LinearGradient>
+      ) : (
+        <View style={[styles.hero, { backgroundColor: colors.primary }]}>
+          <View style={[styles.heroIcon, { backgroundColor: colors.tealSoft }]}>
+            <Icon name={rtc.connectionState === 'connected' || isSessionCallActive ? 'phone' : 'video'} size={26} color={colors.teal} />
+          </View>
+          <Text style={[styles.heroTitle, { color: colors.primaryForeground }]}>{rtc.connectionState === 'connected' ? 'الجلسة جارية الآن' : 'الجلسة تبدأ من الكمبيوتر'}</Text>
+          <Text style={[styles.heroBody, { color: colors.tint }]}>{rtc.connectionState === 'connected' ? 'الصوت متصل بالطرف الآخر عبر Agora.' : 'لا يمكن بدء جلسة المعلم من الهاتف أو الجهاز اللوحي.'}</Text>
+        </View>
+      )}
 
-      <View style={[styles.roomCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={[styles.statusDot, { backgroundColor: rtc.connectionState === 'connected' ? colors.teal : lifecycle.sessionStatus === 'in_progress' ? colors.accent : colors.mutedForeground }]} />
-        <View style={styles.roomCopy}>
-          <Text style={[styles.roomTitle, { color: colors.foreground }]}>{rtc.connectionState === 'connected' ? 'الاتصال الصوتي متصل' : session?.title ?? 'جلسة أجيال المعرفة'}</Text>
-          <Text style={[styles.roomBody, { color: colors.mutedForeground }]}>{rtc.connectionState === 'connected' ? 'تم إنشاء اتصال Agora آمن.' : lifecycle.sessionStatus === 'in_progress' ? 'بدأ المعلم الجلسة من الكمبيوتر.' : session ? `${session.date} · ${session.time}` : 'تم قبول الجلسة ويمكنك العودة إليها من الحجوزات.'}</Text>
+      {isStudent && shouldJoin ? null : (
+        <View style={[styles.roomCard, { backgroundColor: colors.card, borderColor: colors.border }, isStudent && styles.roomCardB]}>
+          {isStudent ? (
+            <PulseDot color={lifecycle.sessionStatus === 'in_progress' ? B_GREEN : B_MUTED} />
+          ) : (
+            <View style={[styles.statusDot, { backgroundColor: rtc.connectionState === 'connected' ? colors.teal : lifecycle.sessionStatus === 'in_progress' ? colors.accent : colors.mutedForeground }]} />
+          )}
+          <View style={styles.roomCopy}>
+            <Text style={[styles.roomTitle, { color: colors.foreground }, isStudent && styles.roomTitleB]}>{rtc.connectionState === 'connected' ? 'الاتصال الصوتي متصل' : session?.title ?? 'جلسة أجيال المعرفة'}</Text>
+            <Text style={[styles.roomBody, { color: colors.mutedForeground }, isStudent && styles.roomBodyB]}>{isStudent ? (session ? `${session.subject} · ${session.duration}` : 'تم قبول الجلسة ويمكنك العودة إليها من الحجوزات.') : rtc.connectionState === 'connected' ? 'تم إنشاء اتصال Agora آمن.' : lifecycle.sessionStatus === 'in_progress' ? 'بدأ المعلم الجلسة من الكمبيوتر.' : session ? `${session.date} · ${session.time}` : 'تم قبول الجلسة ويمكنك العودة إليها من الحجوزات.'}</Text>
+          </View>
         </View>
-      </View>
+      )}
+
+
 
       {shouldJoin ? (
-        <View style={[styles.mediaCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-           {renderSessionStats()}
-          <View style={[styles.mediaStage, { backgroundColor: colors.primary }]}>
+        <View style={[styles.mediaCard, { backgroundColor: colors.card, borderColor: colors.border }, isStudent && styles.mediaCardB]}>
+          {isStudent ? (
+            <View style={styles.connRowB}>
+              <PulseDot color={rtc.connectionState === 'connected' ? B_GREEN : rtc.connectionState === 'failed' ? B_RED : B_AMBER} />
+              <Text style={styles.connTitleB}>{rtc.connectionState === 'connected' ? 'الاتصال الصوتي متصل' : rtc.connectionState === 'failed' ? 'تعذر الاتصال. تحقق من الشبكة وحاول مرة أخرى.' : 'جارٍ الاتصال بالطرف الآخر…'}</Text>
+            </View>
+          ) : null}
+           {!isStudent ? renderSessionStats() : null}
+          <View style={[styles.mediaStage, { backgroundColor: colors.primary }, isStudent && styles.mediaStageB]}>
+            {isStudent ? (
+              <LinearGradient pointerEvents="none" colors={['#0E2A5C', '#123B7A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+            ) : null}
             <SessionVideo
               agoraRemoteUid={rtc.agoraRemoteUid}
               agoraSurfaceView={rtc.agoraSurfaceView}
@@ -864,7 +965,7 @@ export default function LiveSessionScreen() {
               agoraWebAudioBlocked={rtc.agoraWebAudioBlocked}
               onResumeAgoraAudio={() => void rtc.resumeAgoraAudio()}
               label="بانتظار عرض المعلم"
-              height={360}
+              height={isStudent ? B_STAGE_H : 360}
               fit="contain"
               scale={displayScale}
             />
@@ -872,7 +973,7 @@ export default function LiveSessionScreen() {
               <View style={[styles.whiteboardOverlay, { backgroundColor: colors.background }]}>
                 <SessionWhiteboard
                   actions={whiteboardActions}
-                  height={360}
+                  height={isStudent ? B_STAGE_H : 360}
                   canDraw={whiteboardCanDraw}
                   onAction={handleWhiteboardAction}
                 />
@@ -882,28 +983,29 @@ export default function LiveSessionScreen() {
                 </View>
               </View>
             ) : null}
-            <View style={[styles.mediaStageLabel, { backgroundColor: colors.primary + 'E6' }]}>
-              <Icon name="monitor" size={14} color={colors.tint} />
-              <Text style={[styles.mediaStageLabelText, { color: colors.primaryForeground }]}>عرض المعلم والسبورة</Text>
+            <View style={[styles.mediaStageLabel, { backgroundColor: colors.primary + 'E6' }, isStudent && styles.mediaStageLabelB]}>
+              {isStudent ? null : <Icon name="monitor" size={14} color={colors.tint} />}
+              <Text style={[styles.mediaStageLabelText, { color: colors.primaryForeground }, isStudent && styles.mediaStageLabelTextB]}>عرض المعلم والسبورة</Text>
             </View>
             {renderFullscreenButton()}
           </View>
-           <View style={[styles.mediaToolbar, { borderBottomColor: colors.border }]}>
+           <View style={[styles.mediaToolbar, { borderBottomColor: colors.border }, isStudent && styles.mediaToolbarB]}>
             <View style={styles.zoomControls}>
-              <Pressable testID="zoom-out-session" disabled={displayScale <= 1} onPress={() => setDisplayScale((value) => Math.max(1, Number((value - 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale <= 1 ? 0.45 : 1 }]}>
+              <Pressable testID="zoom-out-session" disabled={displayScale <= 1} onPress={() => setDisplayScale((value) => Math.max(1, Number((value - 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale <= 1 ? 0.45 : 1 }, isStudent && styles.iconControlB]}>
                 <Icon name="minus" size={16} color={colors.foreground} />
               </Pressable>
-              <Text style={[styles.zoomValue, { color: colors.mutedForeground }]}>{Math.round(displayScale * 100)}%</Text>
-              <Pressable testID="zoom-in-session" disabled={displayScale >= 2} onPress={() => setDisplayScale((value) => Math.min(2, Number((value + 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale >= 2 ? 0.45 : 1 }]}>
+              <Text style={[styles.zoomValue, { color: colors.mutedForeground }, isStudent && styles.zoomValueB]}>{Math.round(displayScale * 100)}%</Text>
+              <Pressable testID="zoom-in-session" disabled={displayScale >= 2} onPress={() => setDisplayScale((value) => Math.min(2, Number((value + 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale >= 2 ? 0.45 : 1 }, isStudent && styles.iconControlB]}>
                 <Icon name="plus" size={16} color={colors.foreground} />
               </Pressable>
-              {displayScale > 1 ? (
-                <Pressable testID="zoom-reset-session" onPress={() => setDisplayScale(1)} style={[styles.resetZoom, { borderColor: colors.border }]}>
-                  <Text style={[styles.resetZoomText, { color: colors.primary }]}>إعادة</Text>
+              {displayScale > 1 || isStudent ? (
+                <Pressable testID="zoom-reset-session" onPress={() => setDisplayScale(1)} style={[styles.resetZoom, { borderColor: colors.border }, isStudent && styles.resetZoomB]}>
+                  <Text style={[styles.resetZoomText, { color: isStudent ? B_NAVY : colors.primary }, isStudent && { fontSize: 11 }]}>إعادة</Text>
                 </Pressable>
               ) : null}
             </View>
           </View>
+          {!isStudent ? (
           <View style={[styles.sessionControlBar, { backgroundColor: colors.muted }]}>
             <Pressable testID="toggle-session-mute" onPress={rtc.toggleMute} style={[styles.sessionControl, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Icon name={rtc.muted ? 'mic-off' : 'mic'} size={17} color={rtc.muted ? colors.destructive : colors.teal} />
@@ -930,7 +1032,61 @@ export default function LiveSessionScreen() {
               <Text style={[styles.sessionControlText, { color: colors.destructiveForeground }]}>{ending ? 'جارٍ الإنهاء' : sessionExitCopy.action}</Text>
             </Pressable>
           </View>
+          ) : null}
         </View>
+      ) : null}
+
+      {shouldJoin && isStudent ? (
+        <>
+          <View style={styles.statsRowB}>
+            <View style={[styles.statCardB, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.statValueB, { color: B_NAVY }]}>{timerSyncReceived && timerPeerReady ? formatElapsed(elapsedSeconds) : '—'}</Text>
+              <Text style={[styles.statLabelB, { color: B_MUTED }]}>الوقت المنقضي</Text>
+            </View>
+            <View style={[styles.statCardB, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.statValueB, { color: B_TEAL }]}>{studentDashboardQuery.data?.balance ? `${studentDashboardQuery.data.balance.remainingMinutes} د` : '—'}</Text>
+              <Text style={[styles.statLabelB, { color: B_MUTED }]}>رصيد الباقة</Text>
+            </View>
+            <View style={[styles.statCardB, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.statValueB, { color: B_NAVY }]}>{studentDashboardQuery.data?.balance ? studentDashboardQuery.data.balance.sessionsRemaining : '—'}</Text>
+              <Text style={[styles.statLabelB, { color: B_MUTED }]}>جلسة متبقية</Text>
+            </View>
+          </View>
+          <View style={[styles.controlsCardB, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.controlSlotB}>
+              <Pressable testID="toggle-session-mute" onPress={rtc.toggleMute} style={({ pressed }) => [styles.roundB, { backgroundColor: rtc.muted ? B_AMBER_SOFT : B_BLUE_SOFT }, pressed && styles.pressed]}>
+                <Icon name={rtc.muted ? 'mic-off' : 'mic'} size={26} color={rtc.muted ? B_AMBER : B_NAVY} />
+              </Pressable>
+              <Text style={[styles.roundLabelB, { color: B_NAVY }]}>{rtc.muted ? 'إلغاء الكتم' : 'كتم الصوت'}</Text>
+            </View>
+            {Platform.OS !== 'web' ? (
+              <View style={styles.controlSlotB}>
+                <Pressable
+                  testID="toggle-session-speaker"
+                  accessibilityRole="button"
+                  accessibilityLabel={rtc.speakerEnabled ? 'التبديل إلى سماعة الهاتف' : 'تشغيل مكبر الصوت'}
+                  onPress={() => void rtc.toggleSpeaker()}
+                  style={({ pressed }) => [styles.roundB, { backgroundColor: rtc.speakerEnabled ? colors.tealSoft : B_BLUE_SOFT }, pressed && styles.pressed]}
+                >
+                  <Icon name={rtc.speakerEnabled ? 'volume-2' : 'volume-1'} size={26} color={rtc.speakerEnabled ? colors.teal : B_NAVY} />
+                </Pressable>
+                <Text style={[styles.roundLabelB, { color: B_NAVY }]}>{rtc.speakerEnabled ? 'مكبر الصوت' : 'سماعة الهاتف'}</Text>
+              </View>
+            ) : null}
+            <View style={styles.controlSlotB}>
+              <Pressable testID="toggle-raise-hand" onPress={toggleRaiseHand} style={({ pressed }) => [styles.roundB, { backgroundColor: B_AMBER_SOFT }, pressed && styles.pressed]}>
+                <MaterialCommunityIcons name="hand-back-right-outline" size={28} color={B_AMBER} />
+              </Pressable>
+              <Text style={[styles.roundLabelB, { color: B_NAVY }]}>{handRaised ? 'تم رفع اليد' : 'رفع اليد'}</Text>
+            </View>
+            <View style={styles.controlSlotB}>
+              <Pressable testID="leave-live-session" disabled={ending} onPress={() => setConfirmEndVisible(true)} style={({ pressed }) => [styles.roundB, { backgroundColor: B_RED, opacity: ending ? 0.65 : 1 }, pressed && styles.pressed]}>
+                <Icon name="phone-off" size={26} color="#FFFFFF" />
+              </Pressable>
+              <Text style={[styles.roundLabelB, { color: B_NAVY }]}>{ending ? 'جارٍ الإنهاء' : sessionExitCopy.action}</Text>
+            </View>
+          </View>
+        </>
       ) : null}
 
       <Modal visible={isFullscreen && shouldJoin} animationType="fade" presentationStyle="fullScreen" onRequestClose={() => setIsFullscreen(false)}>
@@ -1002,11 +1158,11 @@ export default function LiveSessionScreen() {
               ]}
             >
               <View style={styles.zoomControls}>
-              <Pressable testID="fullscreen-zoom-out-session" disabled={displayScale <= 1} onPress={() => setDisplayScale((value) => Math.max(1, Number((value - 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale <= 1 ? 0.45 : 1 }]}>
+              <Pressable testID="fullscreen-zoom-out-session" disabled={displayScale <= 1} onPress={() => setDisplayScale((value) => Math.max(1, Number((value - 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale <= 1 ? 0.45 : 1 }, isStudent && styles.iconControlB]}>
                 <Icon name="minus" size={16} color={colors.foreground} />
               </Pressable>
-              <Text style={[styles.zoomValue, { color: colors.mutedForeground }]}>{Math.round(displayScale * 100)}%</Text>
-              <Pressable testID="fullscreen-zoom-in-session" disabled={displayScale >= 2} onPress={() => setDisplayScale((value) => Math.min(2, Number((value + 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale >= 2 ? 0.45 : 1 }]}>
+              <Text style={[styles.zoomValue, { color: colors.mutedForeground }, isStudent && styles.zoomValueB]}>{Math.round(displayScale * 100)}%</Text>
+              <Pressable testID="fullscreen-zoom-in-session" disabled={displayScale >= 2} onPress={() => setDisplayScale((value) => Math.min(2, Number((value + 0.25).toFixed(2))))} style={[styles.iconControl, { borderColor: colors.border, backgroundColor: colors.muted, opacity: displayScale >= 2 ? 0.45 : 1 }, isStudent && styles.iconControlB]}>
                 <Icon name="plus" size={16} color={colors.foreground} />
               </Pressable>
               </View>
@@ -1079,22 +1235,28 @@ export default function LiveSessionScreen() {
           <Text style={[styles.infoText, { color: colors.mutedForeground }]}>بدء جلسة المعلم وإدارتها يتم من الكمبيوتر فقط، كما في منصة أجيال المعرفة.</Text>
         </View>
       ) : canStudentJoin && !shouldJoin ? (
-        <Pressable testID="join-live-session" onPress={() => setJoinRequested(true)} style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.teal }, pressed && styles.pressed]}>
-          <Icon name="video" size={18} color={colors.primaryForeground} />
-          <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>الانضمام إلى الجلسة</Text>
+        <>
+        {isStudent ? <View style={styles.flexSpacer} /> : null}
+        <Pressable testID="join-live-session" onPress={() => setJoinRequested(true)} style={({ pressed }) => [styles.primaryButton, { backgroundColor: isStudent ? B_GREEN : colors.teal }, isStudent && styles.primaryButtonB, pressed && styles.pressed]}>
+          {isStudent ? null : <Icon name="video" size={18} color={colors.primaryForeground} />}
+          <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }, isStudent && styles.primaryButtonTextB]}>الانضمام إلى الجلسة</Text>
         </Pressable>
+        </>
       ) : shouldJoin ? (
         <>
+          {!isStudent ? (
           <View style={[styles.connectionCard, { backgroundColor: colors.muted, borderColor: colors.border }]}>
             <View style={[styles.connectionDot, { backgroundColor: rtc.connectionState === 'connected' ? colors.teal : rtc.connectionState === 'failed' ? colors.destructive : colors.accent }]} />
             <Text style={[styles.infoText, { color: colors.mutedForeground }]}>{rtc.connectionState === 'connected' ? `الصوت متصل ويمكن بدء الشرح.${rtc.dataChannelState === 'open' ? ' قناة مزامنة الجلسة جاهزة.' : ''}` : rtc.connectionState === 'failed' ? 'تعذر الاتصال. تحقق من الشبكة وحاول مرة أخرى.' : 'جارٍ الاتصال بالطرف الآخر…'}</Text>
           </View>
+          ) : null}
           {bookingId ? (
              <SessionCollaboration
               bookingId={bookingId}
               userId={profile?.id}
               sendDataMessage={rtc.sendDataMessage}
               dataChannelState={rtc.dataChannelState}
+              variant={isStudent ? 'b' : undefined}
             />
           ) : null}
         </>
@@ -1103,9 +1265,9 @@ export default function LiveSessionScreen() {
           <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>العودة للحجوزات</Text>
         </Pressable>
       ) : (
-        <View style={[styles.infoCard, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-          <Icon name="info" size={17} color={colors.teal} />
-          <Text style={[styles.infoText, { color: colors.mutedForeground }]}>{lifecycle.endedAt ? 'انتهت هذه الجلسة.' : 'سيظهر زر الانضمام بعد أن يبدأ المعلم الجلسة من الكمبيوتر.'}</Text>
+        <View style={[styles.infoCard, { backgroundColor: isStudent ? colors.card : colors.muted, borderColor: colors.border }, isStudent && styles.waitCardB]}>
+          {isStudent ? <View style={styles.waitIconB}><Icon name="info" size={18} color={B_NAVY} /></View> : <Icon name="info" size={17} color={colors.teal} />}
+          <Text style={[styles.infoText, { color: colors.mutedForeground }, isStudent && { fontSize: 12, lineHeight: 20, textAlign: 'right' }]}>{lifecycle.endedAt ? 'انتهت هذه الجلسة.' : 'سيظهر زر الانضمام بعد أن يبدأ المعلم الجلسة من الكمبيوتر.'}</Text>
         </View>
       )}
       {rtc.mediaWarning ? (
@@ -1201,7 +1363,7 @@ const styles = StyleSheet.create({
   statValue: { fontSize: 15, lineHeight: 21, fontFamily: 'Inter_700Bold', writingDirection: 'rtl', textAlign: 'center' },
   statLabel: { fontSize: 11, lineHeight: 16, marginTop: 2, fontFamily: 'Inter_600SemiBold', writingDirection: 'rtl', textAlign: 'center' },
   statDivider: { width: 1, height: 27 },
-  zoomControls: { flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
+  zoomControls: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
   iconControl: { width: 32, height: 32, borderRadius: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   zoomValue: { minWidth: 38, textAlign: 'center', fontSize: 10, fontFamily: 'Inter_600SemiBold' },
   resetZoom: { borderWidth: 1, borderRadius: 9, paddingHorizontal: 8, paddingVertical: 7 },
@@ -1229,4 +1391,45 @@ const styles = StyleSheet.create({
   whiteboardOverlayLabel: { position: 'absolute', top: 10, right: 10, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6, flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
   infoText: { flex: 1, textAlign: 'right', writingDirection: 'rtl', fontSize: 11, lineHeight: 19, fontFamily: 'Inter_400Regular' },
   pressed: { opacity: 0.72 },
+  slimHeader: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginBottom: 12 },
+  slimBack: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E4E9EF', alignItems: 'center', justifyContent: 'center' },
+  flexSpacer: { flexGrow: 1, minHeight: 24 },
+  brandCardB: { flex: 1, borderRadius: 16, borderWidth: 1, paddingVertical: 7, paddingHorizontal: 12, flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
+  brandTileB: { width: 34, height: 34, borderRadius: 11, backgroundColor: B_NAVY, alignItems: 'center', justifyContent: 'center' },
+  brandTileLogoB: { width: 20, height: 20 },
+  brandNameB: { fontSize: 14, fontFamily: 'Inter_700Bold', color: B_NAVY, writingDirection: 'rtl' },
+  brandTaglineB: { fontSize: 10, fontFamily: 'Inter_400Regular', color: B_MUTED, writingDirection: 'rtl' },
+  heroB: { borderRadius: 22, paddingHorizontal: 18, paddingVertical: 16, marginBottom: 12, overflow: 'hidden' },
+  heroBRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 12 },
+  heroBIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
+  heroBLogo: { width: 34, height: 34 },
+  heroBCopy: { flex: 1, alignItems: 'flex-end' },
+  heroBTitle: { fontSize: 19, fontFamily: 'Inter_700Bold', color: '#FFFFFF', writingDirection: 'rtl', textAlign: 'right' },
+  heroBBody: { fontSize: 12, fontFamily: 'Inter_400Regular', color: 'rgba(255,255,255,0.85)', marginTop: 3, writingDirection: 'rtl', textAlign: 'right' },
+  resetZoomB: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, marginStart: 4 },
+  mediaStageLabelB: { top: 10, right: 10, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(0,0,0,0.35)' },
+  mediaStageLabelTextB: { fontSize: 11, fontFamily: 'Inter_500Medium' },
+  fullscreenButtonB: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.4)' },
+  iconControlB: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'transparent' },
+  zoomValueB: { minWidth: 44, fontSize: 12, fontFamily: 'Inter_400Regular', color: B_NAVY },
+  waitIconB: { width: 36, height: 36, borderRadius: 12, backgroundColor: B_BLUE_SOFT, alignItems: 'center', justifyContent: 'center' },
+  waitCardB: { borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, alignItems: 'center', gap: 10, marginTop: 0 },
+  roomCardB: { paddingVertical: 12, paddingHorizontal: 14 },
+  roomTitleB: { fontSize: 14, color: B_NAVY },
+  roomBodyB: { fontSize: 12, color: B_MUTED, marginTop: 2 },
+  connRowB: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8, marginBottom: 8, paddingHorizontal: 2 },
+  connTitleB: { fontSize: 13, fontFamily: 'Inter_700Bold', color: B_NAVY, writingDirection: 'rtl' },
+  mediaCardB: { marginBottom: 10, padding: 11 },
+  mediaStageB: { height: B_STAGE_H, borderRadius: 14 },
+  mediaToolbarB: { borderBottomWidth: 0, justifyContent: 'center', paddingVertical: 8 },
+  statsRowB: { flexDirection: 'row-reverse', gap: 8, marginBottom: 10 },
+  statCardB: { flex: 1, borderRadius: 14, borderWidth: 1, paddingVertical: 8, alignItems: 'center' },
+  statValueB: { fontSize: 15, fontFamily: 'Inter_700Bold' },
+  statLabelB: { fontSize: 10, fontFamily: 'Inter_400Regular', marginTop: 2, writingDirection: 'rtl' },
+  controlsCardB: { borderRadius: 18, borderWidth: 1, paddingVertical: 12, paddingHorizontal: 6, flexDirection: 'row-reverse', justifyContent: 'space-around', marginBottom: 4 },
+  controlSlotB: { width: 88, alignItems: 'center' },
+  roundB: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
+  roundLabelB: { fontSize: 12, fontFamily: 'Inter_500Medium', marginTop: 6, writingDirection: 'rtl', textAlign: 'center' },
+  primaryButtonB: { borderRadius: 18, minHeight: 64 },
+  primaryButtonTextB: { fontSize: 17 },
 });

@@ -28,6 +28,7 @@ type SessionCollaborationProps = {
   userId?: string;
   sendDataMessage: (message: SessionDataMessage) => void;
   dataChannelState: 'closed' | 'connecting' | 'open';
+  variant?: 'b';
 };
 
 function messageDate(value?: string | null) {
@@ -43,6 +44,7 @@ export function SessionCollaboration({
   userId,
   sendDataMessage,
   dataChannelState,
+  variant,
 }: SessionCollaborationProps) {
   const colors = useColors();
   const { user } = useAuth();
@@ -184,7 +186,10 @@ export function SessionCollaboration({
   };
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={[styles.container, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <KeyboardAvoidingView behavior="padding" style={[styles.container, { backgroundColor: colors.card, borderColor: colors.border }, variant === 'b' && styles.containerB]}>
+      {variant === 'b' ? (
+        <Text style={styles.titleB}>محادثة الجلسة</Text>
+      ) : (
       <View style={[styles.chatHeader, { borderBottomColor: colors.border }]}>
         <Icon name="message-circle" size={15} color={colors.teal} />
         <Text style={[styles.chatHeaderText, { color: colors.foreground }]}>محادثة الجلسة</Text>
@@ -192,6 +197,7 @@ export function SessionCollaboration({
           {dataChannelState === 'open' ? 'مزامنة الجلسة جاهزة' : 'المحادثة متاحة'}
         </Text>
       </View>
+      )}
       <View style={styles.chatPanel}>
         {loading ? <ActivityIndicator color={colors.teal} /> : loadError ? (
           <View style={styles.errorState}>
@@ -206,17 +212,17 @@ export function SessionCollaboration({
             <Text style={[styles.messageText, { color: colors.foreground }]}>{message.content}</Text>
             <Text style={[styles.messageDate, { color: colors.mutedForeground }]}>{messageDate(message.created_at)}</Text>
           </View>
-        )) : <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>لا توجد رسائل داخل هذه الجلسة بعد.</Text>}
+        )) : <Text style={[styles.emptyText, { color: colors.mutedForeground }, variant === 'b' && styles.emptyTextB]}>لا توجد رسائل داخل هذه الجلسة بعد.</Text>}
         {sendError ? (
           <Text accessibilityLiveRegion="polite" style={[styles.sendError, { color: colors.destructive }]}>
             {sendError}
           </Text>
         ) : null}
-        <View style={[styles.composer, { borderColor: colors.border, backgroundColor: colors.background }]}>
-          <Pressable testID="send-session-message" disabled={sending || !draft.trim()} onPress={() => void sendMessage()} style={[styles.sendButton, { backgroundColor: sending || !draft.trim() ? colors.muted : colors.primary }]}>
-            <Icon name="send" size={15} color={sending || !draft.trim() ? colors.mutedForeground : colors.primaryForeground} />
+        <View style={[styles.composer, { borderColor: colors.border, backgroundColor: colors.background }, variant === 'b' && styles.composerB]}>
+          <Pressable testID="send-session-message" disabled={sending || !draft.trim()} onPress={() => void sendMessage()} style={[styles.sendButton, { backgroundColor: sending || !draft.trim() ? colors.muted : colors.primary }, variant === 'b' && styles.sendButtonB, variant === 'b' && { backgroundColor: '#173E8C' }]}>
+            <Icon name="send" size={15} color={variant === 'b' ? '#FFFFFF' : sending || !draft.trim() ? colors.mutedForeground : colors.primaryForeground} />
           </Pressable>
-          <TextInput value={draft} onChangeText={(value) => { setDraft(value); setSendError(null); }} placeholder="اكتب رسالة مرتبطة بالجلسة…" placeholderTextColor={colors.mutedForeground} textAlign="right" style={[styles.input, { color: colors.foreground }]} multiline />
+          <TextInput value={draft} onChangeText={(value) => { setDraft(value); setSendError(null); }} placeholder="اكتب رسالة مرتبطة بالجلسة…" placeholderTextColor={colors.mutedForeground} textAlign="right" style={[styles.input, { color: colors.foreground }, variant === 'b' && styles.inputB]} multiline />
         </View>
       </View>
     </KeyboardAvoidingView>
@@ -239,5 +245,11 @@ const styles = StyleSheet.create({
   retryText: { fontSize: 10, fontFamily: 'Inter_700Bold' },
   composer: { minHeight: 45, borderRadius: 12, borderWidth: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, marginTop: 5 },
   input: { flex: 1, minHeight: 38, maxHeight: 80, paddingHorizontal: 9, fontSize: 12, fontFamily: 'Inter_400Regular' },
+  containerB: { borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, marginTop: 10, marginBottom: 12 },
+  titleB: { fontSize: 14, fontFamily: 'Inter_700Bold', color: '#173E8C', textAlign: 'right', writingDirection: 'rtl', marginBottom: 6 },
+  emptyTextB: { textAlign: 'right', writingDirection: 'rtl', fontSize: 12, color: '#6B7A8D', paddingVertical: 0, marginBottom: 4 },
+  composerB: { borderWidth: 0, backgroundColor: 'transparent', minHeight: 0, paddingHorizontal: 0, marginTop: 0, gap: 8 },
+  inputB: { backgroundColor: '#F4F6F8', borderRadius: 14, minHeight: 0, paddingVertical: 8, paddingHorizontal: 12, fontSize: 12 },
+  sendButtonB: { width: 32, height: 32, borderRadius: 16 },
   sendButton: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
 });
