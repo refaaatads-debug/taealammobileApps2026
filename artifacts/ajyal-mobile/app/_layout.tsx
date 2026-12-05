@@ -39,6 +39,7 @@ import OnboardingScreen from '@/components/OnboardingScreen';
 import PermissionsOnboarding from '@/components/PermissionsOnboarding';
 import TeacherReviewAccessScreen from '@/components/TeacherReviewAccessScreen';
 import { shouldRenderSignInForm } from '@/lib/authBootstrap';
+import PhoneAuthScreen from '@/components/PhoneAuthScreen';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -91,7 +92,7 @@ const TEACHER_REVIEW_ALLOWED_PATHS = new Set([
 
 function RootLayoutNav() {
   const colors = useColors();
-  const { isLoading: authLoading, isAuthenticated, isPasswordRecovery, login, loginWithGoogle, loginWithApple, retrySessionRestore, user } = useAuth();
+  const { isLoading: authLoading, isAuthenticated, isPasswordRecovery, login, sendPhoneOtp, verifyPhoneOtp, loginWithGoogle, loginWithApple, retrySessionRestore, user } = useAuth();
   const { profile, role, roleResolved, profileError, retryProfile, logout: logoutAjyal, isLoading: profileLoading } = useAjyal();
   const { t } = useAppPreferences();
   const pathname = usePathname();
@@ -103,6 +104,9 @@ function RootLayoutNav() {
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [fullName, setFullName] = React.useState('');
+  // Phone sign-in is the default. The email form stays reachable through a
+  // hidden gesture (7 taps on the logo) for store review accounts.
+  const [showEmailAccess, setShowEmailAccess] = React.useState(false);
   const [showPassword, setShowPassword] = React.useState(false);
   const [authSubmitting, setAuthSubmitting] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
@@ -609,6 +613,15 @@ function RootLayoutNav() {
         </KeyboardAwareScrollViewCompat>
       </View>
     );
+    if (!showEmailAccess) {
+      overlay = (
+        <PhoneAuthScreen
+          onSendCode={({ phone, mode, role, fullName: name }) => sendPhoneOtp({ phone, mode, role, fullName: name })}
+          onVerifyCode={({ phone, code, mode, role }) => verifyPhoneOtp({ phone, code, mode, role })}
+          onHiddenEmailAccess={() => setShowEmailAccess(true)}
+        />
+      );
+    }
   }
   if (!isPasswordRecovery && isAuthenticated && !profileLoading && (profileError || !profile)) {
     overlay = (

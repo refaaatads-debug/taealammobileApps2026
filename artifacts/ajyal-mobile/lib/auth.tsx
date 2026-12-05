@@ -29,6 +29,8 @@ type AuthContextValue = {
   beginPasswordRecovery: () => void;
   retrySessionRestore: () => Promise<boolean>;
   login: (mode?: 'login' | 'signup', role?: 'student' | 'teacher', credentials?: { email: string; password: string; fullName?: string }) => Promise<void>;
+  sendPhoneOtp: (input: { phone: string; mode: 'login' | 'signup'; role?: 'student' | 'teacher'; fullName?: string }) => Promise<void>;
+  verifyPhoneOtp: (input: { phone: string; code: string; mode: 'login' | 'signup'; role?: 'student' | 'teacher' }) => Promise<void>;
   loginWithGoogle: (role?: 'student' | 'teacher', isSignup?: boolean) => Promise<void>;
   loginWithApple: (role?: 'student' | 'teacher', isSignup?: boolean) => Promise<void>;
   completePendingRole: (authenticatedEmail?: string | null) => Promise<void>;
@@ -44,6 +46,8 @@ const AuthContext = createContext<AuthContextValue>({
   beginPasswordRecovery: () => undefined,
   retrySessionRestore: async () => false,
   login: async () => undefined,
+  sendPhoneOtp: async () => undefined,
+  verifyPhoneOtp: async () => undefined,
   loginWithGoogle: async () => undefined,
   loginWithApple: async () => undefined,
   completePendingRole: async () => undefined,
@@ -273,6 +277,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await AsyncStorage.removeItem(PENDING_ROLE_EMAIL_KEY);
   }, []);
 
+  // Phone sign-in uses the same Supabase SMS OTP backend as the website
+  // (signInWithOtp + verifyOtp). Saudi numbers only: +966 followed by the
+  // local digits.
+  const formatSaudiPhone = (input: string) => {
+    const digits = input.replace(/\D/g, "").replace(/^0+/, "");
+    const local = digits.startsWith("966") ? digits.slice(3).replace(/^0+/, "") : digits;
+    return local ? `+966${local}` : "";
+  };
+
+  const sendPhoneOtp = useCallback(async (input: { phone: string; mode: 'login' | 'signup'; role?: 'student' | 'teacher'; fullName?: string }) => {
+    if (!supabase) throw new Error(supabaseConfigError ?? "Supabase is not configured");
+    const phone = formatSaudiPhone(input.phone);
+    if (!/^\+9665\d{8}$/.test(phone)) throw new Error("أدخل رقم جوال سعودي صحيح يبدأ بـ 5");
+    const isSignup = input.mode === "signup";
+    if (isSignup && input.fullName && input.fullName.trim().length < 2) throw new Error("أدخل اسمك الكامل");
+    const { error } = await withTimeout(
+      supabase.auth.signInWithOtp({
+        phone,
+        options: {
+          shouldCreateUser: isSignup,
+          data: isSignup ? { full_name: input.fullName?.trim() || undefined, role: input.role ?? "student" } : undefined,
+        },
+      }),
+      "انتهت مهلة إرسال الرمز",
+    );
+    if (error) {
+      if (!isSignup && /signups? not allowed|user not found/i.test(error.message)) {
+        throw new Error("لا يوجد حساب بهذا الرقم. أنشئ حسابًا جديدًا أولًا.");
+      }
+      throw new Error(error.message);
+    }
+  }, []);
+
+  const verifyPhoneOtp = useCallback(async (input: { phone: string; code: string; mode: 'login' | 'signup'; role?: 'student' | 'teacher' }) => {
+    if (!supabase) throw new Error(supabaseConfigError ?? "Supabase is not configured");
+    const phone = formatSaudiPhone(input.phone);
+    const isTeacherSignup = input.mode === "signup" && input.role === "teacher";
+    authStateVersion.current += 1;
+    if (isTeacherSignup) {
+      await AsyncStorage.setItem(PENDING_ROLE_KEY, "teacher");
+      await AsyncStorage.removeItem(PENDING_ROLE_EMAIL_KEY);
+      deferSignedInUser.current = true;
+    }
+    const result = await withTimeout(supabase.auth.verifyOtp({ phone, token: input.code.trim(), type: "sms" }), "انتهت مهلة التحقق من الرمز");
+    if (result.error || !result.data.user) {
+      deferSignedInUser.current = false;
+      await AsyncStorage.multiRemove([PENDING_ROLE_KEY, PENDING_ROLE_EMAIL_KEY]);
+      throw new Error(result.error?.message ?? "رمز التحقق غير صحيح");
+    }
+    try {
+      await completePendingRole(null);
+    } finally {
+      deferSignedInUser.current = false;
+    }
+    setUser(mapUser(result.data.user));
+    setIsLoading(false);
+  }, []);
+
   const loginWithGoogle = useCallback(async (role?: 'student' | 'teacher', isSignup = false) => {
     if (!supabase) throw new Error(supabaseConfigError ?? "Supabase is not configured");
     if (isSignup && role === "teacher") {
@@ -462,7 +524,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  return <AuthContext.Provider value={{ user, isLoading, isAuthenticated: !!user, isPasswordRecovery, beginPasswordRecovery, retrySessionRestore, login, loginWithGoogle, loginWithApple, completePendingRole, completePasswordRecovery, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, isLoading, isAuthenticated: !!user, isPasswordRecovery, beginPasswordRecovery, retrySessionRestore, login, sendPhoneOtp, verifyPhoneOtp, loginWithGoogle, loginWithApple, completePendingRole, completePasswordRecovery, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {
