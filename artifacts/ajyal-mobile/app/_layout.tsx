@@ -19,7 +19,10 @@ import { Stack, router, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { AjyalProvider, useAjyal } from '@/hooks/useAjyal';
 import CompleteProfileScreen from '@/components/CompleteProfileScreen';
+import TeacherCompleteProfileScreen from '@/components/TeacherCompleteProfileScreen';
+import TeacherPendingApprovalScreen from '@/components/TeacherPendingApprovalScreen';
 import { useProfileCompletion } from '@/hooks/useProfileCompletion';
+import { useTeacherApproval } from '@/hooks/useTeacherApproval';
 import { setAuthRecoveryHandler, setAuthTokenGetter, setBaseUrl } from '@workspace/api-client-react';
 import { AuthProvider, getAuthToken, useAuth } from '@/lib/auth';
 import { recoverSupabaseSessionAfter401 } from '@/lib/authSessionRecovery';
@@ -98,6 +101,11 @@ function RootLayoutNav() {
   const { profile, role, roleResolved, profileError, retryProfile, logout: logoutAjyal, isLoading: profileLoading } = useAjyal();
   const completion = useProfileCompletion(
     role === 'student' || role === 'teacher' ? role : null,
+    user?.id,
+    Boolean(isAuthenticated && profile && roleResolved && !profile?.isBanned),
+  );
+  const teacherApproval = useTeacherApproval(
+    role === 'teacher' ? 'teacher' : null,
     user?.id,
     Boolean(isAuthenticated && profile && roleResolved && !profile?.isBanned),
   );
@@ -690,7 +698,24 @@ function RootLayoutNav() {
         </View>
       );
     } else if (completion.status === 'incomplete' && completion.initial) {
-      overlay = (
+      overlay = role === 'teacher' ? (
+        <TeacherCompleteProfileScreen
+          key={role}
+          initial={completion.initial}
+          subjects={completion.subjects}
+          certificates={completion.certificates}
+          saving={completion.saving}
+          error={completion.error}
+          uploadingCertificate={completion.uploadingCertificate}
+          certificateError={completion.certificateError}
+          onSubmit={(values) => void completion.submit(values)}
+          onUploadCertificate={(name, file) => completion.uploadCertificate(name, file)}
+          onLogout={() => void logoutAjyal()}
+          awaitingCode={completion.awaitingCode}
+          onConfirmCode={(code) => void completion.confirm(code)}
+          onCancelCode={completion.cancelCode}
+        />
+      ) : (
         <CompleteProfileScreen
           key={role}
           role={role}
@@ -705,6 +730,24 @@ function RootLayoutNav() {
           onCancelCode={completion.cancelCode}
         />
       );
+    }
+    // Approved teachers only: after completing their data, teachers wait for
+    // the admin decision before the account can be used at all.
+    if (!overlay && role === 'teacher' && completion.status !== 'incomplete') {
+      if (teacherApproval.status === 'loading') {
+        overlay = (
+          <View style={[styles.loadingScreen, { backgroundColor: colors.background }]}>
+            <View style={[styles.loadingLogo, { backgroundColor: colors.primary }]}><Image source={BRAND_ICON} style={styles.logoImage} /></View>
+          </View>
+        );
+      } else if (teacherApproval.status === 'pending' || teacherApproval.status === 'rejected') {
+        overlay = (
+          <TeacherPendingApprovalScreen
+            status={teacherApproval.status}
+            onLogout={() => void logoutAjyal()}
+          />
+        );
+      }
     }
   }
   const canShowOnboarding = onboardingResolved

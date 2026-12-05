@@ -1,6 +1,6 @@
 import React from 'react';
 import { supabase } from '@/lib/supabase';
-import { loadProfileData, saveProfileData, type ProfileData, type ProfileDataClient, type ProfileRole } from '@/lib/profilePersistence';
+import { loadProfileData, saveProfileData, uploadTeacherCertificate, type ProfileCertificate, type ProfileData, type ProfileDataClient, type ProfileRole } from '@/lib/profilePersistence';
 import {
   confirmPhoneChange,
   currentAuthPhoneLocal,
@@ -17,13 +17,35 @@ const NEW_ACCOUNT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
  * complete profile:
  * - student: full name, phone, school stage (same check as the existing
  *   student gate in app/_layout.tsx and the website's complete-profile page)
- * - teacher: full name and male/female (the profile tab already marks gender
- *   as required and the existing teacher gate checks it)
+ * - teacher: every teacher-profile field the platform defines (the same set
+ *   the profile tab edits and guard_teacher_admin_fields allows teachers to
+ *   write), plus one subject and at least one uploaded certificate.
  */
-export function isProfileIncomplete(role: ProfileRole, data: Pick<ProfileData, 'fullName' | 'phone' | 'studentStage' | 'gender'>): boolean {
+export function isProfileIncomplete(role: ProfileRole, data: ProfileData): boolean {
   const nameOk = data.fullName.trim().length >= 2;
-  if (role === 'teacher') return !nameOk || (data.gender !== 'male' && data.gender !== 'female');
+  if (role === 'teacher') {
+    return !nameOk
+      || (data.gender !== 'male' && data.gender !== 'female')
+      || isTeacherDataIncomplete(data);
+  }
   return !nameOk || data.phone.trim().length < 8 || data.studentStage.trim().length === 0;
+}
+
+/** All teacher fields are required before the account opens. */
+export function isTeacherDataIncomplete(data: ProfileData): boolean {
+  return data.phone.trim().length < 8
+    || !data.bio.trim()
+    || !data.yearsExperience.trim()
+    || !data.nationality.trim()
+    || !data.availableFrom.trim()
+    || !data.availableTo.trim()
+    || data.availableDays.length === 0
+    || !data.selectedSubject
+    || data.teachingStages.length === 0
+    || !data.bankName.trim()
+    || !data.iban.trim()
+    || !data.accountHolder.trim()
+    || data.certificates.length === 0;
 }
 
 function localPhone(value: string): string {
@@ -44,6 +66,9 @@ export function useProfileCompletion(role: ProfileRole | null, userId: string | 
   // Local digits awaiting the SMS code, and the form values to save after it verifies.
   const [awaitingCode, setAwaitingCode] = React.useState<string | null>(null);
   const pendingRef = React.useRef<CompletionValues | null>(null);
+  const [certificates, setCertificates] = React.useState<ProfileCertificate[]>([]);
+  const [uploadingCertificate, setUploadingCertificate] = React.useState(false);
+  const [certificateError, setCertificateError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!enabled || !role || !userId || !supabase) { setState({ status: 'idle', data: null }); return undefined; }
@@ -57,6 +82,7 @@ export function useProfileCompletion(role: ProfileRole | null, userId: string | 
         if (!isNew) { if (alive) setState({ status: 'complete', data: null }); return; }
         const data = await loadProfileData(supabase as unknown as ProfileDataClient, userId, role);
         if (!alive) return;
+        setCertificates(data.certificates);
         setState({ status: isProfileIncomplete(role, data) ? 'incomplete' : 'complete', data });
       } catch {
         // A failed check never blocks the app; the existing gates still apply.
@@ -73,16 +99,39 @@ export function useProfileCompletion(role: ProfileRole | null, userId: string | 
     gender: state.data.gender,
     selectedSubject: state.data.selectedSubject,
     teachingStages: state.data.teachingStages,
+    bio: state.data.bio,
+    yearsExperience: state.data.yearsExperience,
+    nationality: state.data.nationality,
+    availableFrom: state.data.availableFrom,
+    availableTo: state.data.availableTo,
+    availableDays: state.data.availableDays,
+    bankName: state.data.bankName,
+    iban: state.data.iban,
+    accountHolder: state.data.accountHolder,
   } : null;
 
   const persist = React.useCallback(async (values: CompletionValues) => {
     if (!role || !userId || !state.data || !supabase) return;
+    const phoneLocked = localPhone(state.data.phone).length > 0;
     await saveProfileData(supabase as unknown as ProfileDataClient, userId, role, state.data.teacherProfileId, {
       ...state.data,
       fullName: values.fullName.trim(),
-      phone: role === 'student' ? `966${values.phone}` : state.data.phone,
+      phone: phoneLocked ? state.data.phone : `966${values.phone}`,
       studentStage: role === 'student' ? values.studentStage : state.data.studentStage,
       gender: role === 'teacher' ? values.gender : state.data.gender,
+      ...(role === 'teacher' ? {
+        bio: values.bio,
+        yearsExperience: values.yearsExperience,
+        nationality: values.nationality,
+        availableFrom: values.availableFrom,
+        availableTo: values.availableTo,
+        availableDays: values.availableDays,
+        bankName: values.bankName,
+        iban: values.iban,
+        accountHolder: values.accountHolder,
+        teachingStages: values.teachingStages,
+        selectedSubject: values.selectedSubject,
+      } : {}),
     });
     setState({ status: 'complete', data: state.data });
   }, [role, userId, state.data]);
@@ -94,8 +143,8 @@ export function useProfileCompletion(role: ProfileRole | null, userId: string | 
     try {
       // A phone the account does not already use must prove itself by SMS code
       // before it is saved, so the verified number becomes the login phone.
-      const phoneLocked = role === 'student' && localPhone(state.data.phone).length > 0;
-      if (role === 'student' && !phoneLocked) {
+      const phoneLocked = localPhone(state.data.phone).length > 0;
+      if (!phoneLocked) {
         const authLocal = await currentAuthPhoneLocal(supabase as unknown as PhoneAuthClient);
         if (authLocal !== values.phone) {
           await startPhoneChangeVerification(supabase as unknown as PhoneAuthClient, values.phone);
@@ -144,5 +193,43 @@ export function useProfileCompletion(role: ProfileRole | null, userId: string | 
     setError(null);
   }, []);
 
-  return { status: state.status, initial, saving, error, submit, awaitingCode, confirm, cancelCode };
+  /** Pick-then-upload a teacher certificate; the gate requires at least one. */
+  const uploadCertificate = React.useCallback(async (name: string, file: { name: string; uri: string; mimeType?: string | null }) => {
+    if (!userId || !supabase) return;
+    setUploadingCertificate(true);
+    setCertificateError(null);
+    try {
+      const bytes = await (await fetch(file.uri)).arrayBuffer();
+      const refreshed = await uploadTeacherCertificate(
+        supabase as unknown as ProfileDataClient,
+        userId,
+        name,
+        file.name,
+        file.mimeType,
+        bytes,
+      );
+      setCertificates(refreshed);
+    } catch {
+      setCertificateError('تعذر رفع الشهادة. احتفظنا بالاسم والملف؛ أعد المحاولة.');
+      throw new Error('certificate-upload-failed');
+    } finally {
+      setUploadingCertificate(false);
+    }
+  }, [userId]);
+
+  return {
+    status: state.status,
+    initial,
+    subjects: state.data?.subjects ?? [],
+    certificates,
+    saving,
+    error,
+    submit,
+    awaitingCode,
+    confirm,
+    cancelCode,
+    uploadCertificate,
+    uploadingCertificate,
+    certificateError,
+  };
 }
