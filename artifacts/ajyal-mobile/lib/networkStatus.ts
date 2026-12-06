@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { onlineManager } from '@tanstack/react-query';
-import { supabaseUrl } from '@/lib/supabase';
+import { supabaseUrl, supabasePublishableKey } from '@/lib/supabase';
 
 /**
  * Connectivity detection without a native module: a tiny reachability probe
@@ -27,7 +27,12 @@ async function probe(): Promise<boolean> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6000);
   try {
-    await fetch(`${supabaseUrl}/auth/v1/health?_=${Date.now()}`, { method: 'GET', signal: controller.signal });
+    await fetch(`${supabaseUrl}/auth/v1/health?_=${Date.now()}`, {
+      method: 'GET',
+      signal: controller.signal,
+      // Kong answers 401 without an apikey; send it so the health check is a real one.
+      headers: supabasePublishableKey ? { apikey: supabasePublishableKey } : undefined,
+    });
     return true; // any HTTP answer means the network works
   } catch {
     return false;
