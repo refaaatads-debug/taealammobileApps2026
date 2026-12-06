@@ -55,6 +55,9 @@ export type IncomingCall = {
   transportProvider?: InternalCallProvider;
   callerAgoraCapable?: boolean;
   status: CallStatus;
+  expiresAt?: string | null;
+  maxEndsAt?: string | null;
+  endReason?: string | null;
 };
 
 type CallPayload = {
@@ -86,6 +89,7 @@ type InternalCallContextValue = {
   speakerEnabled: boolean;
   toggleSpeaker: () => void;
   callError: string | null;
+  callSecondsRemaining: number;
 };
 
 const InternalCallContext = createContext<InternalCallContextValue | null>(null);
@@ -279,6 +283,9 @@ function remoteIncomingCall(row: RemoteCallRow, userId: string): { call: Incomin
       transportProvider: 'agora',
       callerAgoraCapable: row.caller_agora_capable === true,
       status,
+      expiresAt: asString(row.expires_at),
+      maxEndsAt: asString(row.max_ends_at),
+      endReason: asString(row.end_reason),
     },
   };
 }
@@ -995,7 +1002,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       }
       if (parsed.status === 'ended' || parsed.status === 'declined' || parsed.status === 'busy') {
         if (callRef.current?.id === nextCall.id) {
-          setCall((current) => current ? { ...current, status: parsed.status } : null);
+          setCall((current) => current ? { ...current, status: parsed.status, endReason: nextCall.endReason ?? current.endReason } : null);
           void dismissCallNotifications(nextCall.id);
         }
         return;
@@ -1027,6 +1034,53 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       void client.removeChannel(channel);
     };
   }, [dismissCallNotifications, isAuthenticated, user?.id]);
+
+  // Countdown mirror of the web call widget: response time left (expires_at)
+  // while ringing, then the 2-minute cap (max_ends_at) once active. When the
+  // deadline passes, ask the server to expire the call and re-read it so both
+  // sides land on the same terminal state.
+  const [callSecondsRemaining, setCallSecondsRemaining] = useState(0);
+  useEffect(() => {
+    const current = call;
+    if (!current || (current.status !== 'ringing' && current.status !== 'active')) {
+      setCallSecondsRemaining(0);
+      return undefined;
+    }
+    let disposed = false;
+    const tick = async () => {
+      const deadline = current.status === 'ringing' ? current.expiresAt : current.maxEndsAt;
+      if (!deadline) {
+        if (!disposed) setCallSecondsRemaining(0);
+        return;
+      }
+      const seconds = Math.max(0, Math.ceil((new Date(deadline).getTime() - Date.now()) / 1000));
+      if (disposed) return;
+      setCallSecondsRemaining(seconds);
+      if (seconds > 0 || !supabase || current.id.startsWith('test-')) return;
+      const { data } = await supabase.rpc('expire_internal_calls');
+      if (disposed || data === null) return;
+      const { data: latest } = await supabase.from('internal_calls').select('*').eq('id', current.id).maybeSingle();
+      if (disposed || !latest) return;
+      const row = latest as RemoteCallRow;
+      const status = remoteCallStatus(row) ?? 'ended';
+      const endReason = asString(row.end_reason);
+      setCall((existing) => existing && existing.id === current.id
+        ? {
+          ...existing,
+          status,
+          endReason: endReason ?? existing.endReason,
+          expiresAt: asString(row.expires_at) ?? existing.expiresAt,
+          maxEndsAt: asString(row.max_ends_at) ?? existing.maxEndsAt,
+        }
+        : existing);
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), 1000);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
+  }, [call?.id, call?.status, call?.expiresAt, call?.maxEndsAt]);
 
   useEffect(() => {
     const client = supabase;
@@ -1070,6 +1124,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
 
   const startOutgoingCall = useCallback(async (recipientId: string, roomId?: string, callId?: string, recipientName?: string): Promise<string> => {
     let resolvedCallId = callId;
+    let remoteExpiresAt: string | null = null;
     if (supabase && !callId) {
       const { data, error } = await supabase.rpc('start_internal_call', {
         p_student_id: recipientId,
@@ -1087,6 +1142,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
         throw new Error(remote.message ?? `تعذر بدء المكالمة${code ? ` (${code})` : ''}`);
       }
       resolvedCallId = asString(remote?.call?.id) ?? asString(remote?.id);
+      remoteExpiresAt = asString((remote?.call as Record<string, unknown> | undefined)?.expires_at) ?? null;
       if (!resolvedCallId) throw new Error('لم تصل هوية المكالمة من المنصة');
     }
     if (!resolvedCallId) throw new Error('لم تصل هوية المكالمة من المنصة');
@@ -1104,6 +1160,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       status: 'ringing',
       transportProvider: 'agora',
       callerAgoraCapable: true,
+      expiresAt: remoteExpiresAt,
     });
     try {
       const result = await sendIncomingCallNotification({
@@ -1392,7 +1449,8 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     speakerEnabled: callAudio.speakerEnabled,
     toggleSpeaker: callAudio.toggleSpeaker,
     callError: callAudio.error,
-  }), [acceptCall, call, callAudio.connectionState, callAudio.error, callAudio.muted, callAudio.speakerEnabled, callAudio.toggleMute, callAudio.toggleSpeaker, clearCall, declineCall, endCall, endOutgoingCall, startIncomingCall, startOutgoingCall, testIncomingCall]);
+    callSecondsRemaining,
+  }), [acceptCall, call, callAudio.connectionState, callAudio.error, callAudio.muted, callAudio.speakerEnabled, callAudio.toggleMute, callAudio.toggleSpeaker, callSecondsRemaining, clearCall, declineCall, endCall, endOutgoingCall, startIncomingCall, startOutgoingCall, testIncomingCall]);
 
   const bannerRoute = foregroundNotification ? routeForNotification(foregroundNotification.data, accountRole === 'teacher') : null;
   return (

@@ -115,26 +115,8 @@ function PulseRing({ delay, active }: { delay: number; active: boolean }) {
 export function IncomingCallOverlay() {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
-  const { call, acceptCall, declineCall, endCall, clearCall, muted, toggleMute, speakerEnabled, toggleSpeaker, callConnectionState, callError } = useInternalCall();
+  const { call, acceptCall, declineCall, endCall, clearCall, muted, toggleMute, speakerEnabled, toggleSpeaker, callConnectionState, callError, callSecondsRemaining } = useInternalCall();
   const pathname = usePathname();
-
-  // Call-duration timer: starts when the media connects and keeps ticking while
-  // the call stays active (surviving brief connection flaps on either device).
-  const startAtRef = React.useRef<number | null>(null);
-  const [elapsedSeconds, setElapsedSeconds] = React.useState(0);
-  const isActiveCall = call?.status === 'active';
-  const connectedNow = Boolean(isActiveCall && callConnectionState === 'connected');
-  React.useEffect(() => {
-    if (!isActiveCall) { startAtRef.current = null; setElapsedSeconds(0); return undefined; }
-    if (startAtRef.current == null) {
-      if (!connectedNow) return undefined; // wait for connection
-      startAtRef.current = Date.now();
-    }
-    const tick = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - (startAtRef.current as number)) / 1000)));
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [isActiveCall, connectedNow, call?.id]);
 
   if (!call || (call.status === 'active' && pathname.endsWith('/live-session'))) return null;
 
@@ -154,7 +136,9 @@ export function IncomingCallOverlay() {
         ? 'الطرف الآخر مشغول الآن بمكالمة'
         : call.status === 'declined'
           ? 'تم رفض المكالمة'
-          : 'انتهت المكالمة';
+          : call.endReason === 'time_limit'
+            ? 'انتهت مدة الدقيقتين'
+            : 'انتهت المكالمة';
 
   const acceptAndOpenRoom = async () => {
     try {
@@ -185,8 +169,10 @@ export function IncomingCallOverlay() {
             <Image source={BRAND_ICON} style={styles.logo} resizeMode="contain" tintColor="#FFFFFF" accessibilityLabel="أجيال المعرفة" />
           </View>
           <Text style={styles.name} numberOfLines={1} testID="call-name">{displayName}</Text>
-          {isActive && callConnectionState === 'connected' ? (
-            <Text style={styles.timer} testID="call-duration-timer">{formatCallDuration(elapsedSeconds)}</Text>
+          {(isRinging || isActive) ? (
+            <Text style={styles.timer} testID="call-duration-timer">
+              {isRinging ? `مهلة الرد ${formatCallDuration(callSecondsRemaining)}` : formatCallDuration(callSecondsRemaining)}
+            </Text>
           ) : null}
         </View>
 
