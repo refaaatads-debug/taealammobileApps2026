@@ -166,6 +166,7 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
   }, [handleTutorBack]));
 
   const [tab, setTab] = useState<Tab>("text");
+  const messageScrollerRef = useRef<ScrollView>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
@@ -617,11 +618,14 @@ export default function SmartTeacherScreen({ mode = "full" }: { mode?: "full" | 
               </View>}
 
               <ScrollView
-                style={styles.messageScroller}
+                ref={messageScrollerRef}
+                style={[styles.messageScroller, !isTextChat && styles.messageScrollerStatic]}
                 contentContainerStyle={styles.messageList}
                 showsVerticalScrollIndicator={false}
                 keyboardDismissMode="interactive"
                 keyboardShouldPersistTaps="handled"
+                onContentSizeChange={() => messageScrollerRef.current?.scrollToEnd({ animated: false })}
+                nestedScrollEnabled
               >
                 {welcomeMessage ? (
                   <View style={[styles.welcome, { backgroundColor: colors.muted }]}>
@@ -906,6 +910,9 @@ const styles = StyleSheet.create({
   thinking: { alignSelf: "flex-start", borderRadius: 15, paddingHorizontal: 13, paddingVertical: 11, flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 9 },
   thinkingText: { fontSize: 11, fontFamily: "Inter_500Medium", writingDirection: "rtl" },
   messageScroller: { flex: 1, minHeight: 0 },
+  // In homework mode the outer Screen scrolls, so flex cannot bound the list;
+  // cap its height instead to keep the composer on screen.
+  messageScrollerStatic: { flexGrow: 0, maxHeight: 420 },
   messageList: { flexGrow: 1, justifyContent: "flex-end", paddingBottom: 10 },
   composerDock: { borderTopWidth: 1, paddingTop: 8, paddingHorizontal: 0 },
   composer: { minHeight: 56, borderRadius: 17, borderWidth: 1, padding: 7, flexDirection: "row", alignItems: "flex-end", gap: 8 },
