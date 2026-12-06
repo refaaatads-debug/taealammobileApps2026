@@ -35,7 +35,6 @@ import { installGlobalErrorReporting, reportError } from '@/lib/errorReporting';
 import { startNetworkMonitor } from '@/lib/networkStatus';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { BRAND_ICON } from '@/components/AjyalUI';
-import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { AppPreferencesProvider, useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { StatusBar } from 'expo-status-bar';
@@ -985,7 +984,6 @@ function PreferencesStatusBar() {
 
 export default function RootLayout() {
   const [fontsReady, setFontsReady] = React.useState(false);
-  const [splashDone, setSplashDone] = React.useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -1010,8 +1008,14 @@ export default function RootLayout() {
     return () => appStateSubscription.remove();
   }, []);
 
-  if (!fontsReady || !splashDone) {
-    return <AnimatedSplash ready={fontsReady} onDone={() => setSplashDone(true)} />;
+  if (!fontsReady) {
+    return (
+      <View style={styles.initialLoadingScreen}>
+        <View style={styles.loadingLogo}>
+          <Image source={BRAND_ICON} style={styles.logoImage} />
+        </View>
+      </View>
+    );
   }
 
   return (
