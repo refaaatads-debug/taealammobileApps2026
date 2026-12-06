@@ -1,83 +1,53 @@
 import React from 'react';
-import { Alert, Animated, Easing, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Icon, BRAND_ICON } from '@/components/AjyalUI';
+import { Icon } from '@/components/AjyalUI';
 import { useAuth } from '@/lib/auth';
 import { useInternalCall } from '@/contexts/InternalCallContext';
 
-const RED = '#FF0A3C';
-const GREEN = '#16C260';
-const GLASS = 'rgba(255,255,255,0.16)';
-const GLASS_ON = 'rgba(255,255,255,0.92)';
-const BLUE_ON = '#025A9C';
+// Matches the approved native incoming-call design (plugins/templates/IncomingCallActivity.kt).
+const GREEN = '#2E9E79';
+const RED = '#C0392B';
+const RED_BORDER = '#D45B52';
+const INK = '#151C28';
+const MUTED = '#657587';
+const PILL_BG = '#F1F5FB';
+const ROLE_TEXT = '#173E8C';
+const CARD_BG = '#ECF8F3';
 
-type RoundButtonProps = {
+type PillButtonProps = {
   testID: string;
   label: string;
   icon: React.ComponentProps<typeof Icon>['name'];
   onPress?: () => void;
-  background: string;
-  iconColor?: string;
+  variant: 'accept' | 'decline' | 'end' | 'neutral';
 };
 
-function RoundButton({ testID, label, icon, onPress, background, iconColor = '#FFFFFF' }: RoundButtonProps) {
+function PillButton({ testID, label, icon, onPress, variant }: PillButtonProps) {
+  const background = variant === 'accept' ? GREEN : variant === 'end' ? RED : '#FFFFFF';
+  const foreground = variant === 'accept' || variant === 'end' ? '#FFFFFF' : variant === 'decline' ? RED : INK;
+  const border = variant === 'decline'
+    ? { borderWidth: 2, borderColor: RED_BORDER }
+    : variant === 'neutral'
+      ? { borderWidth: 1, borderColor: '#E2E8F0' }
+      : null;
   return (
-    <View style={styles.buttonSlot}>
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        onPress={onPress}
-        style={({ pressed }) => [styles.round, { backgroundColor: background }, pressed && styles.pressed]}
-      >
-        <Icon name={icon} size={32} color={iconColor} />
-      </Pressable>
-      <Text style={styles.buttonLabel}>{label}</Text>
-    </View>
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.pill, { backgroundColor: background }, border, pressed && styles.pressed]}
+    >
+      <Icon name={icon} size={20} color={foreground} />
+      <Text style={[styles.pillLabel, { color: foreground }]}>{label}</Text>
+    </Pressable>
   );
 }
 
-const Spacer = () => <View style={styles.buttonSlot} />;
-
-/** Slow crossfade between the blue base and a green-teal wash. Native driver, one opacity value. */
-function ShiftingBackground() {
-  const shift = React.useRef(new Animated.Value(0)).current;
-  React.useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(shift, { toValue: 1, duration: 6000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(shift, { toValue: 0, duration: 6000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [shift]);
-  return (
-    <>
-      <LinearGradient
-        pointerEvents="none"
-        colors={['#0B78AD', '#025A9C', '#01418A']}
-        locations={[0, 0.5, 1]}
-        start={{ x: 0.2, y: 0 }}
-        end={{ x: 0.8, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: shift }]}>
-        <LinearGradient
-          colors={['#2E9E79', '#117E9C', '#0A4C8F']}
-          locations={[0, 0.45, 1]}
-          start={{ x: 0.9, y: 0 }}
-          end={{ x: 0.2, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-      </Animated.View>
-    </>
-  );
-}
-
-/** Soft ring expanding from the logo while the call rings or connects. */
+/** Soft green ring expanding from the icon while the call rings or connects. */
 function PulseRing({ delay, active }: { delay: number; active: boolean }) {
   const t = React.useRef(new Animated.Value(0)).current;
   React.useEffect(() => {
@@ -85,7 +55,7 @@ function PulseRing({ delay, active }: { delay: number; active: boolean }) {
     const loop = Animated.loop(
       Animated.sequence([
         Animated.delay(delay),
-        Animated.timing(t, { toValue: 1, duration: 2400, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(t, { toValue: 1, duration: 2000, easing: Easing.linear, useNativeDriver: true }),
       ]),
     );
     loop.start();
@@ -98,8 +68,8 @@ function PulseRing({ delay, active }: { delay: number; active: boolean }) {
       style={[
         styles.ring,
         {
-          opacity: t.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0] }),
-          transform: [{ scale: t.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) }],
+          opacity: t.interpolate({ inputRange: [0, 1], outputRange: [0.2, 0] }),
+          transform: [{ scale: t.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.35] }) }],
         },
       ]}
     />
@@ -121,8 +91,8 @@ export function IncomingCallOverlay() {
   const ringing = isRinging || (isActive && callConnectionState !== 'connected');
 
   const displayName = isCaller ? (call.calleeName || 'الطالب') : call.callerName;
-  const statusText = isRinging
-    ? isCaller ? 'جارٍ الاتصال…' : call.callerRole ? `مكالمة واردة من ${call.callerRole}` : 'مكالمة واردة'
+  const titleText = isRinging
+    ? isCaller ? 'جارٍ الاتصال…' : 'مكالمة واردة'
     : isActive
       ? callConnectionState === 'connected' ? 'المكالمة جارية' : 'جارٍ إنشاء الاتصال الصوتي…'
       : call.status === 'busy'
@@ -130,6 +100,8 @@ export function IncomingCallOverlay() {
         : call.status === 'declined'
           ? 'تم رفض المكالمة'
           : 'انتهت المكالمة';
+  const subtitleText = isRinging && !isCaller ? 'لديك مكالمة واردة الآن' : null;
+  const roleText = !isCaller && call.callerRole ? call.callerRole : null;
 
   const acceptAndOpenRoom = async () => {
     try {
@@ -151,78 +123,102 @@ export function IncomingCallOverlay() {
       onRequestClose={isRinging && !isCaller ? declineCall : isRinging || isActive ? hangUp : clearCall}
       testID="incoming-call-modal"
     >
-      <View style={[styles.screen, { paddingTop: insets.top + 56, paddingBottom: Math.max(insets.bottom, 16) + 32 }]}>
-        <ShiftingBackground />
-        <View style={styles.header}>
-          <View style={styles.logoWrap}>
-            <PulseRing active={ringing} delay={0} />
-            <PulseRing active={ringing} delay={1200} />
-            <Image source={BRAND_ICON} style={styles.logo} resizeMode="contain" tintColor="#FFFFFF" accessibilityLabel="أجيال المعرفة" />
+      <View style={styles.screen}>
+        <LinearGradient
+          pointerEvents="none"
+          colors={['#E3F5EC', '#FFFFFF', '#FFFFFF']}
+          locations={[0, 0.5, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={[styles.content, { paddingTop: insets.top + 52, paddingBottom: Math.max(insets.bottom, 16) + 40 }]}>
+          <Text style={styles.brand}>أجيال المعرفة</Text>
+          <View style={styles.center}>
+            <View style={styles.iconBox}>
+              <PulseRing active={ringing} delay={0} />
+              <PulseRing active={ringing} delay={1000} />
+              <View style={styles.iconCard}>
+                <Icon name="phone" size={50} color={GREEN} />
+              </View>
+            </View>
+            <Text style={styles.title} testID="call-status">{titleText}</Text>
+            {subtitleText ? <Text style={styles.subtitle}>{subtitleText}</Text> : null}
+            <Text style={styles.name} numberOfLines={2} testID="call-name">{displayName}</Text>
+            {roleText ? (
+              <View style={styles.rolePill}>
+                <Text style={styles.rolePillText}>{roleText}</Text>
+              </View>
+            ) : null}
+            {callError ? <Text style={styles.error}>{callError}</Text> : null}
           </View>
-          <Text style={styles.name} numberOfLines={1} testID="call-name">{displayName}</Text>
-        </View>
 
-        <View style={styles.middle}>
-          <Text style={styles.status} testID="call-status">{statusText}</Text>
-          {callError ? <Text style={styles.error}>{callError}</Text> : null}
-        </View>
-
-        {isRinging && !isCaller ? (
-          <View style={styles.row}>
-            <RoundButton testID="decline-incoming-call" label="رفض" icon="phone-off" background={RED} onPress={declineCall} />
-            <RoundButton testID="accept-incoming-call" label="قبول" icon="phone" background={GREEN} onPress={() => void acceptAndOpenRoom()} />
-          </View>
-        ) : isRinging && isCaller ? (
-          <View style={styles.row}>
-            <Spacer />
-            <RoundButton testID="end-call" label="إنهاء" icon="phone-off" background={RED} onPress={hangUp} />
-            <Spacer />
-          </View>
-        ) : isActive ? (
-          <View style={styles.row}>
-            <RoundButton
-              testID="toggle-internal-call-mute"
-              label={muted ? 'إلغاء الكتم' : 'كتم الصوت'}
-              icon={muted ? 'mic-off' : 'mic'}
-              background={muted ? GLASS_ON : GLASS}
-              iconColor={muted ? BLUE_ON : '#FFFFFF'}
-              onPress={toggleMute}
-            />
-            <RoundButton testID="end-call" label="إنهاء" icon="phone-off" background={RED} onPress={hangUp} />
-            {showSpeaker ? (
-              <RoundButton
-                testID="toggle-internal-call-speaker"
-                label="الصوت"
-                icon={speakerEnabled ? 'volume-2' : 'volume-1'}
-                background={speakerEnabled ? GLASS_ON : GLASS}
-                iconColor={speakerEnabled ? BLUE_ON : '#FFFFFF'}
-                onPress={toggleSpeaker}
+          {isRinging && !isCaller ? (
+            <View style={styles.actions}>
+              <PillButton testID="accept-incoming-call" label="قبول المكالمة" icon="phone" variant="accept" onPress={() => void acceptAndOpenRoom()} />
+              <PillButton testID="decline-incoming-call" label="رفض المكالمة" icon="phone-off" variant="decline" onPress={declineCall} />
+            </View>
+          ) : isRinging && isCaller ? (
+            <View style={styles.actions}>
+              <PillButton testID="end-call" label="إنهاء" icon="phone-off" variant="end" onPress={hangUp} />
+            </View>
+          ) : isActive ? (
+            <View style={styles.actions}>
+              <PillButton
+                testID="toggle-internal-call-mute"
+                label={muted ? 'إلغاء الكتم' : 'كتم الصوت'}
+                icon={muted ? 'mic-off' : 'mic'}
+                variant="neutral"
+                onPress={toggleMute}
               />
-            ) : <Spacer />}
-          </View>
-        ) : (
-          <View style={styles.row}>
-            <RoundButton testID="close-call" label="إغلاق" icon="check" background={GLASS} onPress={clearCall} />
-          </View>
-        )}
+              <PillButton testID="end-call" label="إنهاء" icon="phone-off" variant="end" onPress={hangUp} />
+              {showSpeaker ? (
+                <PillButton
+                  testID="toggle-internal-call-speaker"
+                  label="الصوت"
+                  icon={speakerEnabled ? 'volume-2' : 'volume-1'}
+                  variant="neutral"
+                  onPress={toggleSpeaker}
+                />
+              ) : null}
+            </View>
+          ) : (
+            <View style={styles.actions}>
+              <PillButton testID="close-call" label="إغلاق" icon="check" variant="neutral" onPress={clearCall} />
+            </View>
+          )}
+        </View>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, alignItems: 'center', justifyContent: 'space-between' },
-  header: { alignItems: 'center', paddingHorizontal: 24 },
-  logoWrap: { width: 104, height: 104, alignItems: 'center', justifyContent: 'center' },
-  ring: { position: 'absolute', width: 104, height: 104, borderRadius: 52, borderWidth: 2, borderColor: '#FFFFFF', backgroundColor: 'rgba(255,255,255,0.08)' },
-  logo: { width: 104, height: 104 },
-  name: { marginTop: 44, color: '#FFFFFF', fontSize: 32, lineHeight: 40, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl', maxWidth: 320 },
-  middle: { flex: 1, alignItems: 'center', paddingTop: 28, paddingHorizontal: 28 },
-  status: { color: 'rgba(255,255,255,0.88)', fontSize: 19, fontFamily: 'Inter_400Regular', textAlign: 'center', writingDirection: 'rtl' },
-  error: { marginTop: 16, color: '#FFD3DB', fontSize: 13, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl' },
-  row: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-around', alignSelf: 'stretch', paddingHorizontal: 24 },
-  buttonSlot: { width: 96, alignItems: 'center' },
-  round: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
-  buttonLabel: { marginTop: 8, color: 'rgba(255,255,255,0.92)', fontSize: 14, fontFamily: 'Inter_500Medium', writingDirection: 'rtl' },
-  pressed: { opacity: 0.75, transform: [{ scale: 0.96 }] },
+  screen: { flex: 1 },
+  content: { flex: 1, alignItems: 'center', justifyContent: 'space-between' },
+  brand: { color: GREEN, fontSize: 15, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
+  iconBox: { width: 210, height: 210, alignItems: 'center', justifyContent: 'center' },
+  ring: { position: 'absolute', width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(46,158,121,0.16)' },
+  iconCard: {
+    width: 108,
+    height: 108,
+    borderRadius: 36,
+    backgroundColor: CARD_BG,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 6,
+    shadowColor: '#000000',
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  title: { marginTop: 24, color: INK, fontSize: 30, lineHeight: 38, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl' },
+  subtitle: { marginTop: 6, color: MUTED, fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center', writingDirection: 'rtl' },
+  name: { marginTop: 34, color: INK, fontSize: 26, lineHeight: 34, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl', maxWidth: 320 },
+  rolePill: { marginTop: 10, backgroundColor: PILL_BG, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 4 },
+  rolePillText: { color: ROLE_TEXT, fontSize: 14, fontFamily: 'Inter_700Bold', writingDirection: 'rtl' },
+  error: { marginTop: 16, color: RED, fontSize: 13, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl' },
+  actions: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch', paddingHorizontal: 17, gap: 14 },
+  pill: { flex: 1, height: 60, borderRadius: 20, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  pillLabel: { fontSize: 15, fontFamily: 'Inter_700Bold', writingDirection: 'rtl' },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
 });
