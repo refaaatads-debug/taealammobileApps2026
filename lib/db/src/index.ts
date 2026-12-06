@@ -29,6 +29,13 @@ function normalizeDatabaseUrl(connectionString: string): string {
 
 export const pool = new Pool({
   connectionString: normalizeDatabaseUrl(process.env.DATABASE_URL),
+  // API_WORKERS cluster processes each get their own pool; PGPOOL_MAX is per process.
+  // Oracle: 4 workers x 20 = 80 max connections, under Postgres max_connections=200.
+  // Hostinger: goes through Supavisor (6543), 2000 client connections allowed.
+  max: Number(process.env.PGPOOL_MAX ?? 20),
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 5_000,
+  keepAlive: true,
 });
 export const db = drizzle(pool, { schema });
 
