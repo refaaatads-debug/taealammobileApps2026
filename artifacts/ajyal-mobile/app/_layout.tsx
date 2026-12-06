@@ -97,7 +97,7 @@ const TEACHER_REVIEW_ALLOWED_PATHS = new Set([
 
 function RootLayoutNav() {
   const colors = useColors();
-  const { isLoading: authLoading, isAuthenticated, isPasswordRecovery, login, sendPhoneOtp, verifyPhoneOtp, loginWithGoogle, loginWithApple, retrySessionRestore, user } = useAuth();
+  const { isLoading: authLoading, isAuthenticated, isPasswordRecovery, sessionExpired, login, sendPhoneOtp, verifyPhoneOtp, loginWithGoogle, loginWithApple, retrySessionRestore, user } = useAuth();
   const { profile, role, roleResolved, profileError, retryProfile, logout: logoutAjyal, isLoading: profileLoading } = useAjyal();
   const completion = useProfileCompletion(
     role === 'student' || role === 'teacher' ? role : null,
@@ -456,6 +456,20 @@ function RootLayoutNav() {
           </Pressable>
         </View>
       </View>
+    );
+  }
+  // The session was rejected by the server (expired/revoked refresh token).
+  // Never sign the user out automatically: keep every screen and all stored
+  // data, and show a blocking re-login prompt. Only his tap signs out.
+  if (!isPasswordRecovery && sessionExpired && isAuthenticated) {
+    overlay = (
+      <AccessStateScreen
+        title={t("انتهت الجلسة", "Your session expired")}
+        body={t("انتهت صلاحية جلستك على المنصة. كل بياناتك محفوظة ولن يتم تسجيل خروجك تلقائياً. سجل الدخول مرة أخرى للمتابعة.", "Your session on the platform expired. All your data is still here and you were not signed out. Sign in again to continue.")}
+        actionLabel={t("تسجيل الدخول مرة أخرى", "Sign in again")}
+        onAction={() => void logoutAjyal()}
+        colors={colors}
+      />
     );
   }
   if (

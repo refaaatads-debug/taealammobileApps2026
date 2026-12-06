@@ -7,11 +7,36 @@ type RefreshOutcome = "refreshed" | "rejected" | "unknown";
 
 let refreshPromise: Promise<RefreshOutcome> | null = null;
 
+const sessionExpiredListeners = new Set<() => void>();
+
+/**
+ * Registered by the auth provider. Fired when the server definitively
+ * rejects the session (refresh token invalid/revoked). The app must NEVER
+ * sign the user out by itself: listeners surface a re-login prompt while
+ * all stored data stays put. Only the user's own sign-out tap signs out.
+ */
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+function emitSessionExpired(): void {
+  sessionExpiredListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch (error) {
+      console.warn("[auth] session-expired listener failed", error);
+    }
+  });
+}
+
 /**
  * A refresh is only "rejected" when the server definitively refuses the
  * refresh token (HTTP 400/401, e.g. invalid_grant). Timeouts, network
  * failures and 5xx are "unknown": the session may still be valid, so the
- * user must stay signed in.
+ * user stays signed in with no prompt at all.
  */
 function refreshSupabaseSessionDetailed(): Promise<RefreshOutcome> {
   if (!supabase) return Promise.resolve("unknown");
@@ -46,18 +71,13 @@ export function refreshSupabaseSessionOnce(): Promise<boolean> {
 export async function recoverSupabaseSessionAfter401(): Promise<boolean> {
   const outcome = await refreshSupabaseSessionDetailed();
   if (outcome === "refreshed") return true;
-  if (outcome === "unknown") {
-    // Network/server trouble is not proof the session died. Keep the local
-    // session; the request fails but the user stays signed in.
+  if (outcome === "rejected") {
+    // The session is truly dead. Do NOT sign out: keep every byte of local
+    // data and let the re-login prompt ask the user what to do.
+    emitSessionExpired();
     return false;
   }
-
-  // The refresh token is gone or revoked. Clear only this device's local auth
-  // state so persisted API caches stop surfacing as stale authenticated data.
-  try {
-    await supabase?.auth.signOut({ scope: "local" });
-  } catch (error) {
-    console.warn("[auth] local sign-out after failed refresh failed", error);
-  }
+  // Network/server trouble is not proof the session died. Keep the session;
+  // the request fails but nothing about the user's sign-in changes.
   return false;
 }

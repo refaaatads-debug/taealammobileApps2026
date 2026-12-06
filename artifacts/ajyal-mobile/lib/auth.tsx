@@ -7,6 +7,7 @@ import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { unregisterPushToken } from "@workspace/api-client-react";
 import { secureStorage, supabase, supabaseAuthStorageKey, supabaseConfigError } from "./supabase";
+import { onSessionExpired } from "./authSessionRecovery";
 import { hydrateQueryCache } from "./queryClient";
 import { createInitialAuthBootstrapGate } from "./authBootstrap";
 
@@ -26,6 +27,9 @@ type AuthContextValue = {
   isLoading: boolean;
   isAuthenticated: boolean;
   isPasswordRecovery: boolean;
+  /** The server rejected the session. The app shows a re-login prompt but
+   *  never signs the user out by itself; all stored data stays. */
+  sessionExpired: boolean;
   beginPasswordRecovery: () => void;
   retrySessionRestore: () => Promise<boolean>;
   login: (mode?: 'login' | 'signup', role?: 'student' | 'teacher', credentials?: { email: string; password: string; fullName?: string }) => Promise<void>;
@@ -43,6 +47,7 @@ const AuthContext = createContext<AuthContextValue>({
   isLoading: true,
   isAuthenticated: false,
   isPasswordRecovery: false,
+  sessionExpired: false,
   beginPasswordRecovery: () => undefined,
   retrySessionRestore: async () => false,
   login: async () => undefined,
@@ -110,8 +115,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const authStateVersion = React.useRef(0);
   const deferSignedInUser = React.useRef(false);
+  // Set only by the user's own sign-out action. Any other SIGNED_OUT event
+  // means the session died on its own: keep the user and all stored data,
+  // and surface the re-login prompt instead of forcing a logout.
+  const explicitSignOut = React.useRef(false);
+
+  useEffect(() => onSessionExpired(() => setSessionExpired(true)), []);
 
   useEffect(() => {
     if (!supabase) {
@@ -136,7 +148,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       authStateVersion.current += 1;
       if (_event === "PASSWORD_RECOVERY") setIsPasswordRecovery(true);
-      if (_event === "SIGNED_OUT") setIsPasswordRecovery(false);
+      if (_event === "SIGNED_OUT") {
+        setIsPasswordRecovery(false);
+        if (explicitSignOut.current) {
+          explicitSignOut.current = false;
+          setUser(null);
+          setIsLoading(false);
+        } else {
+          // Session expired or was revoked without the user asking. Never
+          // force a logout: keep everything and show the re-login prompt.
+          setSessionExpired(true);
+          setIsLoading(false);
+        }
+        return;
+      }
+      if (_event === "SIGNED_IN" || _event === "TOKEN_REFRESHED") {
+        setSessionExpired(false);
+        explicitSignOut.current = false;
+      }
       if (_event === "SIGNED_IN" && deferSignedInUser.current) {
         setIsLoading(true);
         return;
@@ -146,7 +175,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     // Fast start: read the saved session straight from secure storage (no
     // network) so the app can open immediately. supabase-js still validates and
-    // refreshes the token in the background; a failed refresh signs the user out.
+    // refreshes the token in the background; a failed refresh now surfaces the
+    // re-login prompt instead of signing the user out.
     if (supabaseAuthStorageKey) {
       void (async () => {
         try {
@@ -331,6 +361,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       deferSignedInUser.current = false;
     }
+    setSessionExpired(false);
     setUser(mapUser(result.data.user));
     setIsLoading(false);
   }, []);
@@ -513,6 +544,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Update the UI immediately. Local auth cleanup must not hold the user
     // inside the account screen while SecureStore or the network responds.
     authStateVersion.current += 1;
+    explicitSignOut.current = true;
+    setSessionExpired(false);
     setUser(null);
     // Push-token cleanup is best-effort and must not block signing out.
     if (supabase) {
@@ -524,7 +557,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  return <AuthContext.Provider value={{ user, isLoading, isAuthenticated: !!user, isPasswordRecovery, beginPasswordRecovery, retrySessionRestore, login, sendPhoneOtp, verifyPhoneOtp, loginWithGoogle, loginWithApple, completePendingRole, completePasswordRecovery, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, isLoading, isAuthenticated: !!user, isPasswordRecovery, sessionExpired, beginPasswordRecovery, retrySessionRestore, login, sendPhoneOtp, verifyPhoneOtp, loginWithGoogle, loginWithApple, completePendingRole, completePasswordRecovery, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {
