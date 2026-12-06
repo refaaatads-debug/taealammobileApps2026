@@ -1003,7 +1003,7 @@ const styles = StyleSheet.create({
   authSkeleton: { width: 154, height: 13, borderRadius: 6 },
   authSkeletonSmall: { width: 105, marginTop: 10 },
   loadingTagline: { fontSize: 13, lineHeight: 20, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl' },
-  bootCluster: { position: 'absolute', top: '8%', left: 0, right: 0, alignItems: 'center' },
+  bootCluster: { alignItems: 'center', marginTop: -40 },
   bootStar: { width: 120, height: 120 },
   bootTitle: { fontSize: 16, lineHeight: 24, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl', marginTop: 28 },
   bootTagline: { fontSize: 12, lineHeight: 18, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl', marginTop: 6 },
