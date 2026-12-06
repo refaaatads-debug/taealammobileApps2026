@@ -26,4 +26,14 @@ export function startRealtimeKeeper(): void {
       console.warn("[realtime] reconnect failed:", error instanceof Error ? error.message : error);
     }
   });
+  // The socket can drop while the app stays in the foreground (network blip,
+  // server restart). Nudge a reconnect periodically; realtime-js rejoins the
+  // registered channels after the socket is back.
+  setInterval(() => {
+    try {
+      if (!client.realtime.isConnected()) client.realtime.connect();
+    } catch (error) {
+      console.warn("[realtime] periodic reconnect failed:", error instanceof Error ? error.message : error);
+    }
+  }, 30_000);
 }

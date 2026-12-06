@@ -75,7 +75,15 @@ export function ChatScreen() {
       : (studentBookings[0] ? String(studentBookings[0].id) : null);
     setBookingId(chosen);
     if (!chosen) { setMessages([]); setLoading(false); return; }
-    const messagesResult = await supabase.from("chat_messages").select("*").in("booking_id", rows.map((row) => String(row.id))).order("created_at", { ascending: true });
+    const allIds = rows.map((row) => String(row.id));
+    const idBatches: string[][] = [];
+    for (let index = 0; index < allIds.length; index += 30) idBatches.push(allIds.slice(index, index + 30));
+    const client = supabase;
+    const batchResults = await Promise.all(idBatches.map((batch) =>
+      client.from("chat_messages").select("*").in("booking_id", batch).order("created_at", { ascending: true }),
+    ));
+    const messagesError = batchResults.find((result) => result.error)?.error;
+    const messagesResult = { data: batchResults.flatMap((result) => result.data ?? []), error: messagesError ?? null };
     if (messagesResult.error) setError(true);
     setMessages((messagesResult.data ?? []) as Row[]);
     if (!messagesResult.error && messagesResult.data?.length) {
@@ -254,11 +262,18 @@ export function RatingScreen() {
       }
 
       const bookingIds = completedRows.map((row) => String(row.id));
-      const reviewResult = await supabase
-        .from("reviews")
-        .select("booking_id")
-        .eq("student_id", user.id)
-        .in("booking_id", bookingIds);
+      const reviewBatches: string[][] = [];
+      for (let index = 0; index < bookingIds.length; index += 30) reviewBatches.push(bookingIds.slice(index, index + 30));
+      const client = supabase;
+      const reviewResults = await Promise.all(reviewBatches.map((batch) =>
+        client
+          .from("reviews")
+          .select("booking_id")
+          .eq("student_id", user.id)
+          .in("booking_id", batch),
+      ));
+      const reviewError = reviewResults.find((result) => result.error)?.error;
+      const reviewResult = { data: reviewResults.flatMap((result) => result.data ?? []), error: reviewError ?? null };
       if (reviewResult.error) {
         if (mounted) {
           setError(true);
