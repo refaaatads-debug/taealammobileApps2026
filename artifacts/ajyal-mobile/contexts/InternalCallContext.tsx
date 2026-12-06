@@ -284,6 +284,7 @@ function remoteIncomingCall(row: RemoteCallRow, userId: string): { call: Incomin
 }
 
 type AppNotificationRoute =
+  | '/requests'
   | '/bookings'
   | '/messages'
   | '/assignments'
@@ -293,10 +294,11 @@ type AppNotificationRoute =
   | '/profile'
   | '/notifications';
 
-function routeForNotification(data: Record<string, unknown>): AppNotificationRoute | null {
+function routeForNotification(data: Record<string, unknown>, isTeacher = false): AppNotificationRoute | null {
   const explicitRoute = asString(data.route);
   if (
-    explicitRoute === '/bookings'
+    explicitRoute === '/requests'
+    || explicitRoute === '/bookings'
     || explicitRoute === '/messages'
     || explicitRoute === '/assignments'
     || explicitRoute === '/support'
@@ -319,6 +321,7 @@ function routeForNotification(data: Record<string, unknown>): AppNotificationRou
   if (data.type === 'payment' || data.type === 'subscription' || data.type === 'subscription_updated') return '/subscription';
   if (data.type === 'invoice') return '/invoices';
   if (data.type === 'profile' || data.type === 'rating' || data.type === 'review') return '/profile';
+  if (isTeacher && (data.type === 'booking_request' || data.type === 'instant_session')) return '/requests';
   if (
     data.type === 'booking_request'
     || data.type === 'booking_confirmed'
@@ -587,6 +590,24 @@ export async function scheduleIncomingCallNotification(call: Omit<IncomingCall, 
 
 export function InternalCallProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user } = useAuth();
+  const [accountRole, setAccountRole] = useState<string | null>(null);
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !user?.id) {
+      setAccountRole(null);
+      return undefined;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const { data } = await client.from('user_roles').select('role').eq('user_id', user.id).maybeSingle();
+        if (active) setAccountRole(typeof data?.role === 'string' ? data.role : null);
+      } catch {
+        if (active) setAccountRole(null);
+      }
+    })();
+    return () => { active = false; };
+  }, [user?.id]);
   const [call, setCall] = useState<IncomingCall | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermissionState | null>(null);
   const callRef = useRef<IncomingCall | null>(null);
@@ -846,7 +867,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     }
     if (parsedCall) void dismissCallNotifications(parsedCall.id, notificationId);
     else {
-      const route = routeForNotification(data);
+      const route = routeForNotification(data, accountRole === 'teacher');
       if (route) router.push(route);
       void notifications.dismissNotificationAsync(notificationId).catch(() => undefined);
     }
@@ -1373,7 +1394,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     callError: callAudio.error,
   }), [acceptCall, call, callAudio.connectionState, callAudio.error, callAudio.muted, callAudio.speakerEnabled, callAudio.toggleMute, callAudio.toggleSpeaker, clearCall, declineCall, endCall, endOutgoingCall, startIncomingCall, startOutgoingCall, testIncomingCall]);
 
-  const bannerRoute = foregroundNotification ? routeForNotification(foregroundNotification.data) : null;
+  const bannerRoute = foregroundNotification ? routeForNotification(foregroundNotification.data, accountRole === 'teacher') : null;
   return (
     <InternalCallContext.Provider value={value}>
       {children}
