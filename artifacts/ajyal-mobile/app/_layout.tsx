@@ -414,8 +414,7 @@ function RootLayoutNav() {
     overlay = (
       <View style={[styles.loadingScreen, { backgroundColor: colors.background }]}>
         <View style={[styles.loadingLogo, { backgroundColor: colors.primary }]}><Image source={BRAND_ICON} style={styles.logoImage} /></View>
-        <View style={[styles.authSkeleton, { backgroundColor: colors.muted }]} />
-        <View style={[styles.authSkeleton, styles.authSkeletonSmall, { backgroundColor: colors.muted }]} />
+        <Text style={[styles.loadingTagline, { color: colors.mutedForeground }]}>{t('رحلة تعليمية ممتعة', 'A joyful learning journey')}</Text>
       </View>
     );
   }
@@ -972,6 +971,7 @@ const styles = StyleSheet.create({
   authLegalSeparator: { fontSize: 12 },
   authSkeleton: { width: 154, height: 13, borderRadius: 6 },
   authSkeletonSmall: { width: 105, marginTop: 10 },
+  loadingTagline: { fontSize: 13, lineHeight: 20, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl' },
   authErrorTitle: { width: '100%', maxWidth: 340, fontSize: 20, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl', marginTop: 18 },
   authErrorText: { width: '100%', maxWidth: 340, fontSize: 12, lineHeight: 20, fontFamily: 'Inter_400Regular', textAlign: 'center', writingDirection: 'rtl', marginTop: 10 },
   authErrorActions: { width: '100%', maxWidth: 340, gap: 10, marginTop: 20 },
