@@ -546,73 +546,6 @@ export default function HomeScreen() {
         </Pressable>
       ) : null}
 
-       {isTeacher ? (
-       <View style={[styles.todayPanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <View style={[styles.todayHeader, { borderBottomColor: colors.border }]}>
-           <View style={[styles.todaySignal, { backgroundColor: colors.tealSoft }]}><View style={[styles.signalDot, { backgroundColor: colors.teal }]} /><Text style={[styles.todaySignalText, { color: colors.teal, writingDirection: direction }]}>{t('محدث الآن', 'Updated now')}</Text></View>
-           <View style={[styles.todayHeaderCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start', backgroundColor: colors.navySoft, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }]}><Text style={[styles.todayEyebrow, { color: colors.primary, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('نظرة سريعة', 'Quick overview')}</Text><Text style={[styles.todayTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('صورة يومك التعليمية', 'Your teaching day')}</Text></View>
-        </View>
-            <View style={styles.teacherQuickOverview}>
-              <View style={styles.metrics}>
-                <Metric value={formatNumber(teacherDashboard?.stats.students ?? 0)} label={t('طلاب نشطون', 'Active students')} icon="users" color={colors.teal} />
-                <Metric value={formatNumber(teacherDashboard?.stats.sessions ?? 0)} label={t('إجمالي الجلسات', 'Total sessions')} icon="activity" color={colors.accent} />
-                <Metric value={`${teacherDashboard?.stats.rating?.toFixed(1) ?? '0.0'}`} label={t('التقييم العام', 'Overall rating')} icon="star" color={colors.primary} />
-              </View>
-              {todayTasks.length ? (
-                <View style={styles.todayTasks}>
-                  {todayTasks.slice(0, 4).map((task) => <TodayTaskRow key={task.id} {...task} />)}
-                </View>
-              ) : null}
-            </View>
-      </View>
-      ) : null}
-
-       {isTeacher ? (
-          <View style={[styles.earningsCard, { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-            <View style={[styles.earningsTopRow, { flexDirection: isRTL ? 'row' : 'row-reverse' }]}>
-              <View style={[styles.earningsIcon, { backgroundColor: colors.accent }]}><Icon name="trending-up" size={21} color={colors.accentForeground} /></View>
-              <View style={[styles.earningsCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
-               <Text style={[styles.earningsLabel, { color: colors.primaryForeground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('أرباح هذا الشهر', 'This month’s earnings')}</Text>
-                <View style={[styles.earningsValueRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                 <Text style={[styles.earningsValue, { color: colors.primaryForeground, writingDirection: direction }]}>
-                   {teacherNetSummaryQuery.isLoading
-                     ? '…'
-                     : teacherNetSummaryQuery.isError || teacherNetSummaryQuery.data === undefined
-                       ? '—'
-                       : formatNumber(teacherNetSummaryQuery.data)}
-                 </Text>
-                 <Text style={[styles.earningsCurrency, { color: colors.tint, writingDirection: direction }]}>{t('ر.س', 'SAR')}</Text>
-                </View>
-                {teacherNetSummaryQuery.isError ? <Text style={[styles.earningsError, { color: colors.tint, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('تعذر تحميل الأرباح من المنصة', 'Could not load earnings from the platform')}</Text> : null}
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel={t('سحب الأرباح', 'Withdraw earnings')} onPress={() => router.push('/teacher-withdrawals')} style={({ pressed }) => [styles.earningsAction, { backgroundColor: colors.primaryForeground }, pressed && styles.pressed]}>
-                <Text style={[styles.earningsActionText, { color: colors.primary, writingDirection: direction }]}>{t('سحب الأرباح', 'Withdraw earnings')}</Text>
-                <Icon name={isRTL ? 'arrow-left' : 'arrow-right'} size={15} color={colors.primary} />
-              </Pressable>
-            </View>
-            <View style={[styles.withdrawableRow, { flexDirection: isRTL ? 'row' : 'row-reverse', borderTopColor: colors.tint }]}>
-              <View style={{ alignItems: isRTL ? 'flex-end' : 'flex-start' }}>
-                <Text style={[styles.withdrawableLabel, { color: colors.primaryForeground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('الأرباح القابلة للسحب', 'Available to withdraw')}</Text>
-                <Text style={[styles.withdrawableHint, { color: colors.tint, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>
-                  {teacherAvailableBalanceQuery.isError
-                    ? t('تعذر تحميل الرصيد', 'Could not load balance')
-                    : t('الرصيد المتاح الآن', 'Available now')}
-                </Text>
-              </View>
-              <View style={[styles.withdrawableValueRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                <Text style={[styles.withdrawableValue, { color: colors.primaryForeground, writingDirection: direction }]}>
-                  {teacherAvailableBalanceQuery.isLoading
-                    ? '…'
-                    : teacherAvailableBalanceQuery.isError || teacherAvailableBalanceQuery.data === undefined
-                      ? '—'
-                      : formatNumber(teacherAvailableBalanceQuery.data)}
-                </Text>
-                <Text style={[styles.withdrawableCurrency, { color: colors.tint, writingDirection: direction }]}>{t('ر.س', 'SAR')}</Text>
-              </View>
-            </View>
-        </View>
-      ) : null}
-
        {isTeacher ? <>
          <SectionHeading title={t('أقرب جلساتك', 'Upcoming sessions')} action={t('عرض الكل', 'View all')} onAction={() => router.push('/bookings')} />
           {firstSession ? (
@@ -626,12 +559,6 @@ export default function HomeScreen() {
               onJoin={() => router.push({ pathname: '/live-session', params: { booking: firstSession.id } })}
             />
           ) : <EmptyState icon="calendar" title={t('لا توجد جلسات قادمة', 'No upcoming sessions')} body={t('ستظهر حجوزاتك هنا بعد مزامنتها مع المنصة.', 'Your bookings will appear here after syncing with the platform.')} action={t('عرض الجلسات', 'View sessions')} onAction={() => router.push('/bookings')} />}
-         <View style={styles.teacherSummary}>
-         <SectionHeading title={t('تنبيهات المعلّم', 'Teacher alerts')} action={t('كل التنبيهات', 'All alerts')} onAction={() => router.push('/notifications')} />
-         {teacherDashboard?.warningCount ? <SummaryRow icon="alert-circle" title={t('تحتاج إلى مراجعة التحذيرات', 'Warnings need review')} body={`${formatNumber(teacherDashboard.warningCount)} ${t('تنبيه مرتبط بحسابك', 'alert linked to your account')}`} onPress={() => router.push('/profile')} /> : null}
-         {teacherDashboard?.unreadNotifications ? <SummaryRow icon="bell" title={t('لديك تنبيهات جديدة', 'You have new alerts')} body={`${formatNumber(teacherDashboard.unreadNotifications)} ${t('تنبيه غير مقروء', 'unread alert')}`} onPress={() => router.push('/notifications')} /> : null}
-         {!teacherDashboard?.warningCount && !teacherDashboard?.unreadNotifications ? <EmptyState icon="check-circle" title={t('لا توجد تنبيهات جديدة', 'No new alerts')} body={t('كل شيء محدث في لوحة المعلّم.', 'Everything is up to date on your dashboard.')} action={t('فتح التنبيهات', 'Open alerts')} onAction={() => router.push('/notifications')} /> : null}
-         </View>
        </> : null}
 
       <Pressable testID="quick-help" onPress={() => router.push('/support')} style={({ pressed }) => [styles.helpStrip, { backgroundColor: colors.tealSoft }, pressed && styles.pressed]}>
