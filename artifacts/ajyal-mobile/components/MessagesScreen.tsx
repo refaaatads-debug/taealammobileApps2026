@@ -383,6 +383,9 @@ const CHAT_FILE_READ_TIMEOUT_MS = 20_000;
 const CHAT_UPLOAD_TIMEOUT_MS = 60_000;
 const CHAT_BACKGROUND_TIMEOUT_MS = 15_000;
 const CHAT_PROBE_TIMEOUT_MS = 10_000;
+// A thread's initial history is bounded to its newest rows so a long thread
+// cannot stall on a slow network; older messages arrive through the refresh path.
+const CHAT_THREAD_PAGE_SIZE = 200;
 const MESSAGES_LOAD_TASKS_TIMEOUT_MS = 15_000;
 
 async function uploadToChat(asset: UploadAsset, bookingId: string) {
@@ -1453,12 +1456,15 @@ export default function MessagesScreen() {
       if (!client) throw new Error("Chat history is unavailable.");
       const history = await withTimeout(
         loadParticipantChatHistory(participant.bookingIds, async (bookingIdBatch) => {
+          // Newest rows per batch (bounded payload), then back to chronological.
           const result = await client
             .from("chat_messages")
             .select("id,booking_id,sender_id,content,file_url,file_name,file_type,created_at")
             .in("booking_id", bookingIdBatch)
-            .order("created_at", { ascending: true });
-          return { data: result.data as Row[] | null, error: result.error };
+            .order("created_at", { ascending: false })
+            .limit(CHAT_THREAD_PAGE_SIZE);
+          const rows = result.data ? [...(result.data as Row[])].reverse() : null;
+          return { data: rows, error: result.error };
         }),
         12_000,
         "Chat history request timed out",
@@ -1479,8 +1485,10 @@ export default function MessagesScreen() {
         "[messages] selected thread history failed:",
         historyError instanceof Error ? historyError.message : historyError,
       );
+      // Never downgrade a thread that already has messages on screen (from the
+      // persisted cache): keep showing them; the background refresh retries.
       setThreadHistory((current) => current.key === key
-        ? { ...current, status: "error" }
+        ? (current.messages.length ? { ...current, status: "ready" } : { ...current, status: "error" })
         : { key, status: "error", messages: [] });
     }
   }, []);
