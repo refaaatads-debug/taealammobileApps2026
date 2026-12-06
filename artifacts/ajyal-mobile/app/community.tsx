@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
@@ -18,16 +18,29 @@ import {
   type CommunityReactionType,
 } from '@/lib/community';
 
+// Last loaded feed, kept for the session so revisiting the tab renders
+// instantly while the refresh runs in the background.
+let feedSnapshot: { userId: string; posts: CommunityPost[]; authors: Map<unknown, unknown>; myReactions: Map<string, { id: string; type: CommunityReactionType }> } | null = null;
+
 export default function CommunityFeedScreen() {
   const colors = useColors();
   const { t, direction } = useAppPreferences();
   const { role, roleResolved, profile } = useAjyal();
   const allowed = role === 'teacher' || role === 'admin';
-  const [posts, setPosts] = useState<CommunityPost[] | null>(null);
-  const [authors, setAuthors] = useState(new Map());
-  const [myReactions, setMyReactions] = useState(new Map<string, { id: string; type: CommunityReactionType }>());
+  const [posts, setPosts] = useState<CommunityPost[] | null>(() => (feedSnapshot && profile?.id && feedSnapshot.userId === profile.id ? feedSnapshot.posts : null));
+  const [authors, setAuthors] = useState(() => (feedSnapshot && profile?.id && feedSnapshot.userId === profile.id ? feedSnapshot.authors : new Map()));
+  const [myReactions, setMyReactions] = useState<Map<string, { id: string; type: CommunityReactionType }>>(() => (feedSnapshot && profile?.id && feedSnapshot.userId === profile.id ? feedSnapshot.myReactions : new Map()));
   const [loadError, setLoadError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  // The profile can resolve after the first render; seed from the snapshot then.
+  useEffect(() => {
+    if (posts === null && profile?.id && feedSnapshot?.userId === profile.id) {
+      setPosts(feedSnapshot.posts);
+      setAuthors(feedSnapshot.authors);
+      setMyReactions(feedSnapshot.myReactions);
+    }
+  }, [posts, profile?.id]);
 
   const load = useCallback(async () => {
     if (!profile?.id) return;
@@ -45,6 +58,7 @@ export default function CommunityFeedScreen() {
         if (r.post_id) reactionMap.set(`post:${r.post_id}`, { id: r.id, type: r.type });
       });
       setMyReactions(reactionMap);
+      feedSnapshot = { userId: profile.id, posts: nextPosts, authors: nextAuthors, myReactions: reactionMap };
     } catch {
       setLoadError(true);
     }

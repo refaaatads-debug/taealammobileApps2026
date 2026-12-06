@@ -145,9 +145,17 @@ export class IsolatedProfileClient {
   }
 }
 
+// Embedded-resource filters used by the mock, e.g. eq("teacher_profiles.user_id", id)
+// on teacher_subjects. Maps the referenced table to the local FK column and the
+// referenced table's key column.
+const EMBEDDED_RELATIONS: Record<string, Record<string, { via: string; target: string }>> = {
+  teacher_subjects: { teacher_profiles: { via: "teacher_id", target: "id" } },
+};
+
 class MemoryQuery implements PromiseLike<QueryResult> {
   private action: "select" | "update" | "delete" | "insert" = "select";
   private filters: Array<[string, unknown]> = [];
+  private embedFilters: Array<[string, string, unknown]> = [];
   private values: Row = {};
   private readonly client: IsolatedProfileClient;
   private readonly table: string;
@@ -159,7 +167,15 @@ class MemoryQuery implements PromiseLike<QueryResult> {
 
   select(_columns?: string): this { return this; }
   order(_column?: string, _options?: { ascending?: boolean }): this { return this; }
-  eq(column: string, value: unknown): this { this.filters.push([column, value]); return this; }
+  eq(column: string, value: unknown): this {
+    if (column.includes(".")) {
+      const [refTable, refColumn] = column.split(".", 2);
+      this.embedFilters.push([refTable, refColumn, value]);
+      return this;
+    }
+    this.filters.push([column, value]);
+    return this;
+  }
   update(values: Row): this { this.action = "update"; this.values = values; return this; }
   delete(): this { this.action = "delete"; return this; }
   insert(values: Row): this { this.action = "insert"; this.values = values; return this; }
@@ -177,7 +193,15 @@ class MemoryQuery implements PromiseLike<QueryResult> {
 
   private async execute(single = false): Promise<QueryResult> {
     const rows = this.client.tables[this.table] ??= [];
-    const matches = rows.filter((row) => this.filters.every(([column, value]) => row[column] === value));
+    const relations = EMBEDDED_RELATIONS[this.table] ?? {};
+    const matches = rows.filter((row) =>
+      this.filters.every(([column, value]) => row[column] === value)
+      && this.embedFilters.every(([refTable, refColumn, value]) => {
+        const relation = relations[refTable];
+        if (!relation) return false;
+        const refRows = this.client.tables[refTable] ?? [];
+        return refRows.some((refRow) => refRow[relation.target] === row[relation.via] && refRow[refColumn] === value);
+      }));
 
     if (this.action === "select") {
       if (single) {
