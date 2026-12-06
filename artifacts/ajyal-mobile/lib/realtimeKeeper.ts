@@ -1,5 +1,6 @@
 import { AppState } from "react-native";
 import { supabase } from "./supabase";
+import { noteNetworkSuccess } from "./networkStatus";
 
 let started = false;
 
@@ -13,6 +14,17 @@ export function startRealtimeKeeper(): void {
   const client = supabase;
   if (!client || started) return;
   started = true;
+  // A live realtime socket proves the network path works. Health probes use
+  // plain fetch and can keep failing through a half-open connection pool even
+  // while the websocket is connected, so a connected socket clears the offline
+  // banner instead of waiting for the next probe.
+  setInterval(() => {
+    try {
+      if (client.realtime.isConnected()) noteNetworkSuccess();
+    } catch {
+      // socket not initialized yet; ignore
+    }
+  }, 5_000);
   client.auth.onAuthStateChange((event, session) => {
     if ((event === "TOKEN_REFRESHED" || event === "SIGNED_IN") && session?.access_token) {
       void client.realtime.setAuth(session.access_token);
