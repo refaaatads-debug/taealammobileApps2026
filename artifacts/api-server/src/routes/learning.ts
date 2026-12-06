@@ -1228,74 +1228,22 @@ router.patch("/booking-requests/:id/decision", async (req, res): Promise<void> =
       return;
     }
 
-    let acceptedRequests: RemoteRow[] = [];
-    if (groupId) {
-      const accepted = await supabaseRpc<unknown>(supabaseToken, "accept_booking_group", {
-        _group_id: groupId,
-        _teacher_id: userId,
-      });
-      if (Array.isArray(accepted)) {
-        acceptedRequests = accepted.filter((item): item is RemoteRow => Boolean(item) && typeof item === "object");
-      }
-      const acceptedRows = await supabaseTable<RemoteRow>(supabaseToken, "booking_requests", {
-        group_id: `eq.${groupId}`,
-        status: "eq.accepted",
-        accepted_by: `eq.${userId}`,
-        select: "*,subjects(id,name)",
-        order: "scheduled_at.asc",
-      });
-      if (acceptedRows.length) acceptedRequests = acceptedRows;
-    } else {
-      const accepted = await supabaseRpc<unknown>(supabaseToken, "accept_booking_request", {
-        _request_id: params.data.id,
-        _teacher_id: userId,
-      });
-      if (accepted === null || accepted === false || (Array.isArray(accepted) && accepted.length === 0)) {
-        res.status(409).json({ error: "تم قبول هذا الطلب من معلم آخر بالفعل." });
-        return;
-      }
-      acceptedRequests = [request];
-    }
-    if (!acceptedRequests.length) {
-      res.status(409).json({ error: "تم قبول هذا الطلب من معلم آخر بالفعل." });
-      return;
-    }
-
+    // Atomic claim + booking creation in ONE DB transaction: either the
+    // request(s) are accepted AND the booking(s) exist, or neither happens
+    // and the request stays open so the teacher can retry. No half state.
     const subscriptionId = allowance.subscriptionId ?? null;
-    const existingBookings = await supabaseTable<RemoteRow>(supabaseToken, "bookings", {
-      student_id: `eq.${studentId}`,
-      teacher_id: `eq.${userId}`,
-      status: "in.(pending,confirmed)",
-      select: "id,subject_id,scheduled_at,duration_minutes,subscription_id",
-    });
-    const bookingMatchesRequest = (booking: RemoteRow, item: RemoteRow) =>
-      remoteString(booking, "subject_id", "subjectId") ===
-        (remoteString(remoteNestedRow(item, "subjects") ?? {}, "id") ?? remoteString(item, "subject_id", "subjectId"))
-      && remoteDate(booking, "scheduled_at", "scheduledAt").getTime() === remoteDate(item, "scheduled_at", "scheduledAt").getTime()
-      && remoteNumber(booking, "duration_minutes", "durationMinutes") === remoteNumber(item, "duration_minutes", "durationMinutes");
-    const alreadyCreated = acceptedRequests.filter((item) => existingBookings.some((booking) => bookingMatchesRequest(booking, item)));
-    const missingRequests = acceptedRequests.filter((item) => !alreadyCreated.includes(item));
-    const createdBookings = missingRequests.length
-      ? await supabaseTable<RemoteRow>(supabaseToken, "bookings", {}, {
-          method: "POST",
-          headers: { Prefer: "return=representation" },
-          body: JSON.stringify(missingRequests.map((item) => ({
-            student_id: remoteString(item, "student_id", "studentId") ?? studentId,
-            teacher_id: userId,
-            subject_id: remoteString(remoteNestedRow(item, "subjects") ?? {}, "id") ?? remoteString(item, "subject_id", "subjectId"),
-            scheduled_at: remoteDate(item, "scheduled_at", "scheduledAt").toISOString(),
-            duration_minutes: remoteNumber(item, "duration_minutes", "durationMinutes") ?? 60,
-            status: "confirmed",
-            // Match the platform booking metadata. Minutes are still deducted only
-            // by the original session-completion trigger, never during acceptance.
-            used_subscription: Boolean(subscriptionId),
-            subscription_id: subscriptionId,
-          }))),
-        })
+    const accepted = await supabaseRpc<unknown>(
+      supabaseToken,
+      groupId ? "accept_booking_group_atomic" : "accept_booking_request_atomic",
+      groupId
+        ? { _group_id: groupId, _teacher_id: userId, _subscription_id: subscriptionId }
+        : { _request_id: params.data.id, _teacher_id: userId, _subscription_id: subscriptionId },
+    );
+    const bookings = Array.isArray(accepted)
+      ? accepted.filter((item): item is RemoteRow => Boolean(item) && typeof item === "object")
       : [];
-    const bookings = [...alreadyCreated, ...createdBookings];
-    if (bookings.length !== acceptedRequests.length) {
-      res.status(502).json({ error: "لم تُنشأ كل الجلسات بعد قبول الطلب. أعد المحاولة أو راجع الدعم." });
+    if (!bookings.length) {
+      res.status(409).json({ error: "تم قبول هذا الطلب من معلم آخر بالفعل." });
       return;
     }
     const teacherProfile = await getSupabaseProfile(supabaseToken, userId);
