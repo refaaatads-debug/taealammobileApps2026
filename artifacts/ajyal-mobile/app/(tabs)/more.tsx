@@ -46,8 +46,6 @@ const teacherItems: MenuItem[] = [
 const menuTranslations: Record<string, string> = {
   'المجتمع المهنى': 'Professional community',
   'شارك الخبرات والأسئلة مع زملائك المعلمين': 'Share experiences and questions with fellow teachers',
-  'إدارة المجتمع المهنى': 'Community moderation',
-  'راجع منشورات المعلمين والبلاغات الواردة': 'Review teacher posts and incoming reports',
   'التقييمات': 'Ratings',
   'شارك رأيك وراجع ملاحظات الجلسات': 'Share feedback and review session notes',
   'الإشعارات': 'Notifications',
@@ -90,9 +88,7 @@ export default function MoreScreen() {
   const isRTL = direction === 'rtl';
   const items = role === 'student'
     ? studentItems
-    : role === 'admin'
-      ? [{ icon: 'briefcase', title: 'إدارة المجتمع المهنى', body: 'راجع منشورات المعلمين والبلاغات الواردة', route: '/admin-community', tone: 'navy' } as MenuItem, ...teacherItems]
-      : teacherItems;
+    : teacherItems;
 
   const openItem = (item: MenuItem) => {
     if (item.route) {
