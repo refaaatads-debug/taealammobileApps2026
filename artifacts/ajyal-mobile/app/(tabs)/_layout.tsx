@@ -11,6 +11,7 @@ import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { getReadChatMessageIds, subscribeToChatReadState } from '@/lib/localChatReadState';
+import { useTabBarHidden } from '@/lib/tabBarVisibility';
 import { bookingMessageRealtimeFilterGroups } from '@/lib/chatMessageHistory';
 
 const UNREAD_BOOKING_ID_BATCH_SIZE = 30;
@@ -57,9 +58,12 @@ function AjyalTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
   const unreadMessages = useUnreadMessageCount();
+  const tabBarHidden = useTabBarHidden();
   const routes = visibleTabs
     .map((tab) => ({ tab, route: state.routes.find((item) => item.name === tab.name) }))
     .filter((item): item is { tab: (typeof visibleTabs)[number]; route: (typeof state.routes)[number] } => Boolean(item.route));
+
+  if (tabBarHidden) return null;
 
   return (
     <View
