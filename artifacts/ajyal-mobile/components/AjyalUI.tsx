@@ -568,7 +568,8 @@ function DashboardToolsMosaic({
           const iconColor = isGold ? colors.gold : action.tone === 'navy' ? colors.primary : colors.teal;
           const isMaterials = action.id === 'materials' || action.id === 'teacher-materials';
           const isSchedule = action.id === 'bookings' || action.id === 'teacher-sessions';
-          const cardBackground = isGold ? colors.goldSoft : isMaterials ? colors.navySoft : isSchedule ? colors.accent : colors.tealSoft;
+          const cardBackground = colors.card;
+          const iconBackground = isGold ? colors.goldSoft : isMaterials ? colors.navySoft : isSchedule ? colors.accent : colors.tealSoft;
           const arrowPosition = isRTL ? styles.studentToolArrowRtl : styles.studentToolArrowLtr;
 
           return (
@@ -606,10 +607,9 @@ function DashboardToolsMosaic({
               ) : (
                 <>
                   <View style={[styles.studentToolCardTop, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
-                    <View style={[styles.studentToolIcon, { backgroundColor: colors.card, borderColor: colors.card }]}>
-                      <Icon name={action.icon} size={18} color={iconColor} />
+                    <View style={[styles.studentToolIcon, { backgroundColor: iconBackground, borderColor: iconBackground }]}>
+                      <Icon name={action.icon} size={19} color={iconColor} />
                     </View>
-                    <Text style={[styles.studentToolIndex, { color: colors.mutedForeground }]}>{formatNumber(index + 1)}</Text>
                   </View>
                   <View style={[styles.studentToolCardCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
                     <Text numberOfLines={2} style={[styles.studentToolTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{title}</Text>
@@ -663,16 +663,16 @@ export const styles = StyleSheet.create({
   roleText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
   pressed: { opacity: 0.72 },
   cardPressed: { transform: [{ scale: 0.985 }], opacity: 0.92 },
-  banner: { minHeight: 224, borderRadius: 25, padding: 21, overflow: 'hidden', marginBottom: 28, position: 'relative', shadowColor: '#173E8C', shadowOpacity: 0.16, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 4 },
+  banner: { minHeight: 158, borderRadius: 22, padding: 16, overflow: 'hidden', marginBottom: 20, position: 'relative', shadowColor: '#173E8C', shadowOpacity: 0.16, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 4 },
   bannerCopy: { alignItems: 'flex-end', zIndex: 2 },
   bannerKicker: { flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-end' },
   liveDot: { width: 6, height: 6, borderRadius: 4 },
-  bannerEyebrow: { fontSize: 11, fontFamily: 'Inter_600SemiBold', writingDirection: 'rtl' },
-  bannerTitle: { fontSize: 29, lineHeight: 36, letterSpacing: -0.6, fontFamily: 'Inter_700Bold', textAlign: 'right', writingDirection: 'rtl', marginTop: 11 },
-  bannerBody: { fontSize: 12, marginTop: 8, fontFamily: 'Inter_400Regular', writingDirection: 'rtl' },
-  bannerButton: { borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 18, alignSelf: 'flex-end' },
-  bannerButtonText: { fontSize: 12, fontFamily: 'Inter_700Bold' },
-  bannerIcon: { position: 'absolute', width: 152, height: 152, left: -31, bottom: -42, opacity: 0.16, borderRadius: 42 },
+  bannerEyebrow: { fontSize: 10, fontFamily: 'Inter_600SemiBold', writingDirection: 'rtl' },
+  bannerTitle: { fontSize: 22, lineHeight: 28, letterSpacing: -0.5, fontFamily: 'Inter_700Bold', textAlign: 'right', writingDirection: 'rtl', marginTop: 7 },
+  bannerBody: { fontSize: 11, marginTop: 5, fontFamily: 'Inter_400Regular', writingDirection: 'rtl' },
+  bannerButton: { borderRadius: 11, paddingHorizontal: 11, paddingVertical: 7, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, alignSelf: 'flex-end' },
+  bannerButtonText: { fontSize: 11, fontFamily: 'Inter_700Bold' },
+  bannerIcon: { position: 'absolute', width: 118, height: 118, left: -24, bottom: -34, opacity: 0.16, borderRadius: 34 },
   bannerDecorOne: { position: 'absolute', width: 215, height: 215, borderRadius: 108, opacity: 0.08, left: -99, top: -68 },
   bannerDecorTwo: { position: 'absolute', width: 120, height: 120, borderRadius: 60, opacity: 0.12, right: -45, bottom: -39 },
   bannerRule: { position: 'absolute', width: 52, height: 3, borderRadius: 2, left: 21, top: 22, opacity: 0.6 },
@@ -706,14 +706,14 @@ export const styles = StyleSheet.create({
    studentFeatureActionText: { fontSize: 10, fontFamily: 'Inter_600SemiBold' },
    studentFeatureArrow: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center', borderRadius: 11 },
    studentFeatureIndex: { position: 'absolute', left: 12, bottom: 7, fontSize: 8, fontFamily: 'Inter_600SemiBold', opacity: 0.5 },
-   studentToolCard: { width: '48.5%', minHeight: 103, borderWidth: 1, borderRadius: 19, overflow: 'hidden', paddingHorizontal: 11, paddingVertical: 10, justifyContent: 'space-between', position: 'relative' },
+   studentToolCard: { width: '48.5%', minHeight: 112, borderWidth: 1, borderRadius: 21, overflow: 'hidden', paddingHorizontal: 12, paddingVertical: 11, justifyContent: 'space-between', position: 'relative' },
    studentToolCardTop: { alignItems: 'center', justifyContent: 'space-between' },
-   studentToolIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12, elevation: 1 },
+   studentToolIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 13, elevation: 1 },
    studentToolIndex: { fontSize: 8, lineHeight: 12, fontFamily: 'Inter_600SemiBold', opacity: 0.65 },
-   studentToolCardCopy: { marginTop: 7, minWidth: 0 },
-   studentToolTitle: { width: '100%', fontSize: 11.5, lineHeight: 16, fontFamily: 'Inter_700Bold' },
-   studentToolSubtitle: { width: '100%', marginTop: 2, fontSize: 8.5, lineHeight: 12, fontFamily: 'Inter_400Regular' },
-   studentToolDetail: { width: '100%', marginTop: 3, fontSize: 8, lineHeight: 11, fontFamily: 'Inter_600SemiBold' },
+   studentToolCardCopy: { marginTop: 9, minWidth: 0 },
+   studentToolTitle: { width: '100%', fontSize: 14.5, lineHeight: 20, fontFamily: 'Inter_700Bold' },
+   studentToolSubtitle: { width: '100%', marginTop: 2, fontSize: 10.5, lineHeight: 15, fontFamily: 'Inter_400Regular' },
+   studentToolDetail: { width: '100%', marginTop: 3, fontSize: 9.5, lineHeight: 13, fontFamily: 'Inter_600SemiBold' },
    studentToolArrow: { position: 'absolute', bottom: 9, width: 21, height: 21, alignItems: 'center', justifyContent: 'center', borderRadius: 11 },
    studentToolArrowRtl: { left: 9 },
    studentToolArrowLtr: { right: 9 },
