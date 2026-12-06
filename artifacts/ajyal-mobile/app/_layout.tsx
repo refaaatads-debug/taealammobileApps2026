@@ -1027,6 +1027,13 @@ export default function RootLayout() {
   const [fontsReady, setFontsReady] = React.useState(false);
 
   useEffect(() => {
+    // Hide the native splash as soon as the JS tree mounts instead of waiting
+    // for font loading; the boot overlay/first screen renders immediately and
+    // bundled fonts swap in a moment later.
+    void SplashScreen.hideAsync();
+  }, []);
+
+  useEffect(() => {
     let mounted = true;
     void appFontsReady.then(() => {
       if (mounted) setFontsReady(true);
@@ -1037,10 +1044,6 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (fontsReady) void SplashScreen.hideAsync();
-  }, [fontsReady]);
-
-  useEffect(() => {
     void enforceAvailableUpdate();
     void fetchUpdateInBackground();
     const appStateSubscription = AppState.addEventListener('change', (state) => {
@@ -1049,15 +1052,8 @@ export default function RootLayout() {
     return () => appStateSubscription.remove();
   }, []);
 
-  if (!fontsReady) {
-    return (
-      <View style={styles.initialLoadingScreen}>
-        <View style={styles.loadingLogo}>
-          <Image source={BRAND_ICON} style={styles.logoImage} />
-        </View>
-      </View>
-    );
-  }
+  // Keep fontsReady referenced: fonts load in parallel and apply when ready.
+  void fontsReady;
 
   return (
     <SafeAreaProvider>
