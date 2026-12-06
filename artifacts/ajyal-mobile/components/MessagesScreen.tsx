@@ -2073,7 +2073,7 @@ export default function MessagesScreen() {
       </View>
       <View style={styles.waListBody}>
         {loading ? <View style={styles.loading}><ActivityIndicator color={colors.teal} /><Text style={[styles.loadingText, { color: colors.mutedForeground, writingDirection: direction }]}>{t("جارٍ تحميل محادثاتك…", "Loading your conversations…")}</Text></View>
-          : error ? <EmptyState icon="alert-circle" title={t("تعذر تحميل الرسائل", "Could not load messages")} body={t("تحقق من الاتصال ثم حاول مرة أخرى.", "Check your connection and try again.")} action={t("إعادة المحاولة", "Try again")} onAction={() => void load()} />
+          : error && !participants.length ? <EmptyState icon="alert-circle" title={t("تعذر تحميل الرسائل", "Could not load messages")} body={t("تحقق من الاتصال ثم حاول مرة أخرى.", "Check your connection and try again.")} action={t("إعادة المحاولة", "Try again")} onAction={() => void load()} />
             : !participants.length ? <EmptyState icon="message-circle" title={t("لا توجد محادثات بعد", "No conversations yet")} body={t("ستظهر هنا محادثة كل معلم أو طالب عند وجود حجز مرتبط.", "A conversation will appear here when there is a related booking.")} />
               : !visibleParticipants.length ? <EmptyState icon="search" title={t("لا توجد نتائج مطابقة", "No matching conversations")} body={t("جرّب تغيير كلمة البحث أو الفلتر.", "Try a different search term or filter.")} action={t("مسح البحث", "Clear search")} onAction={() => { setSearchQuery(""); setMessageFilter("all"); }} />
                 : visibleParticipants.map((participant) => <ParticipantRow key={participant.id} item={participant} onPress={() => setSelectedId(participant.id)} />)}
