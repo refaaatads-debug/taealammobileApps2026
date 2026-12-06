@@ -2,8 +2,12 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { useColors } from '@/hooks/useColors';
 import { useAjyal } from '@/hooks/useAjyal';
+import { useAuth } from '@/lib/auth';
+import { supabase } from '@/lib/supabase';
+import { aggregateStudentBalance, StudentBalanceSummary } from '@/lib/studentBalance';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { Header, Icon, Screen } from '@/components/AjyalUI';
 
@@ -13,6 +17,7 @@ type MenuItem = {
   body: string;
   route?: string;
   tone: 'navy' | 'teal' | 'gold';
+  balance?: boolean;
 };
 
 const commonItems: MenuItem[] = [
@@ -25,10 +30,9 @@ const notificationItems: MenuItem[] = [
 ];
 
 const studentItems: MenuItem[] = [
-  { icon: 'credit-card', title: 'رصيد الباقة', body: 'تفاصيل الباقة والاستهلاك الفعلي', route: '/subscription', tone: 'teal' },
+  { icon: 'credit-card', title: 'رصيد الباقة', body: 'تفاصيل الباقة والاستهلاك الفعلي', route: '/subscription', tone: 'teal', balance: true },
   { icon: 'file-text', title: 'الفواتير', body: 'راجع السجل', route: '/invoices', tone: 'gold' },
   { icon: 'camera', title: 'مساعد الواجبات البصري', body: 'صوّر واجبك واحصل على شرح خطوة بخطوة', route: '/homework-solver', tone: 'teal' },
-  { icon: 'book-open', title: 'المواد التعليمية', body: 'شاهد تسجيلات الجلسات والمواد المرتبطة بها', route: '/materials', tone: 'navy' },
   { icon: 'help-circle', title: 'مركز المساعدة', body: 'اسأل عن دروسك وواجباتك وتقدمك', route: '/help-center', tone: 'teal' },
 ];
 
@@ -85,7 +89,34 @@ const menuTranslations: Record<string, string> = {
 
 export default function MoreScreen() {
   const colors = useColors();
-  const { role } = useAjyal();
+  const { role, isAuthenticated, roleResolved } = useAjyal();
+  const { user } = useAuth();
+  const canLoadRoleData = isAuthenticated && roleResolved;
+  const isStudent = role === 'student';
+  const studentBalanceQuery = useQuery({
+    queryKey: ['student-active-balance', user?.id],
+    enabled: canLoadRoleData && isStudent && Boolean(user?.id) && Boolean(supabase),
+    staleTime: 30_000,
+    refetchInterval: canLoadRoleData && isStudent ? 60_000 : false,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    queryFn: async () => {
+      if (!supabase || !user?.id) throw new Error('Student balance is unavailable.');
+      const { data, error } = await supabase
+        .from('user_subscriptions')
+        .select('is_active,remaining_minutes,sessions_remaining,subscription_plans(name_ar)')
+        .eq('user_id', user.id)
+        .eq('is_active', true)
+        .gt('remaining_minutes', 0)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return aggregateStudentBalance((data ?? []) as Array<Record<string, unknown>>);
+    },
+  });
+  const balanceSummary = {
+    checking: studentBalanceQuery.isLoading,
+    balance: (studentBalanceQuery.isSuccess ? studentBalanceQuery.data : null) as StudentBalanceSummary | null,
+  };
   const { t, direction, formatNumber } = useAppPreferences();
   const isRTL = direction === 'rtl';
   const items = role === 'student'
@@ -140,7 +171,7 @@ export default function MoreScreen() {
       ) : null}
 
       {role === 'student' && items.length ? (
-        <ToolSection title={t('مساحة التعلّم', 'Learning space')} subtitle={t('كل ما يساعدك على التقدم في دروسك', 'Everything that helps you move forward')} icon="book-open" items={items} onPress={openItem} />
+        <ToolSection title={t('مساحة التعلّم', 'Learning space')} subtitle={t('كل ما يساعدك على التقدم في دروسك', 'Everything that helps you move forward')} icon="book-open" items={items} onPress={openItem} balanceSummary={balanceSummary} />
       ) : null}
 
       <ToolSection title={t('الإشعارات', 'Notifications')} subtitle={t('تابع المستجدات مرتبة حسب نوعها', 'Stay up to date with organized notifications')} icon="bell" items={notificationItems} onPress={openItem} />
@@ -156,7 +187,9 @@ export default function MoreScreen() {
   );
 }
 
-function ToolSection({ title, subtitle, icon, items, onPress }: { title: string; subtitle: string; icon: MenuItem['icon']; items: MenuItem[]; onPress: (item: MenuItem) => void }) {
+type BalanceSummary = { checking: boolean; balance: StudentBalanceSummary | null };
+
+function ToolSection({ title, subtitle, icon, items, onPress, balanceSummary }: { title: string; subtitle: string; icon: MenuItem['icon']; items: MenuItem[]; onPress: (item: MenuItem) => void; balanceSummary?: BalanceSummary }) {
   const colors = useColors();
   const { direction } = useAppPreferences();
   const isRTL = direction === 'rtl';
@@ -173,18 +206,20 @@ function ToolSection({ title, subtitle, icon, items, onPress }: { title: string;
         </View>
       </View>
       <View style={styles.listCard}>
-        {items.map((item, index) => <ToolRow key={item.title} item={item} last={index === items.length - 1} onPress={() => onPress(item)} />)}
+        {items.map((item, index) => <ToolRow key={item.title} item={item} last={index === items.length - 1} onPress={() => onPress(item)} balanceSummary={balanceSummary} />)}
       </View>
     </View>
   );
 }
 
-function ToolRow({ item, last, onPress }: { item: MenuItem; last: boolean; onPress: () => void }) {
+function ToolRow({ item, last, onPress, balanceSummary }: { item: MenuItem; last: boolean; onPress: () => void; balanceSummary?: BalanceSummary }) {
   const colors = useColors();
-  const { t, direction } = useAppPreferences();
+  const { t, direction, formatNumber } = useAppPreferences();
   const isRTL = direction === 'rtl';
   const tone = item.tone === 'navy' ? colors.primary : item.tone === 'gold' ? colors.accentForeground : colors.teal;
   const background = colors.card;
+  const activeBalance = item.balance && balanceSummary?.balance ? balanceSummary.balance : null;
+  const balanceChecking = Boolean(item.balance && balanceSummary?.checking && !activeBalance);
   return (
     <Pressable testID={`tool-${item.title}`} onPress={onPress} style={({ pressed }) => [styles.toolPressable, last && styles.toolRowLast, pressed && styles.pressed]}>
       <LinearGradient
@@ -197,8 +232,16 @@ function ToolRow({ item, last, onPress }: { item: MenuItem; last: boolean; onPre
         <View style={[styles.toolAccent, isRTL ? { right: 0 } : { left: 0 }, { backgroundColor: tone }]} />
         <View style={[styles.toolIcon, { backgroundColor: colors.card, borderColor: background }]}><Icon name={item.icon} size={17} color={tone} /></View>
         <View style={[styles.toolCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
-          <Text numberOfLines={1} style={[styles.toolTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t(item.title, menuTranslations[item.title] ?? item.title)}</Text>
-          <Text numberOfLines={2} style={[styles.toolBody, { color: colors.mutedForeground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t(item.body, menuTranslations[item.body] ?? item.body)}</Text>
+          <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', gap: 6, width: '100%', justifyContent: isRTL ? 'flex-end' : 'flex-start' }}>
+            <Text numberOfLines={1} style={[styles.toolTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left', width: undefined, flexShrink: 1 }]}>{t(item.title, menuTranslations[item.title] ?? item.title)}</Text>
+            {item.balance ? (
+              <View style={[styles.balanceBadge, { backgroundColor: colors.tealSoft }]}>
+                <View style={[styles.balanceBadgeDot, { backgroundColor: activeBalance || balanceChecking ? colors.teal : colors.mutedForeground }]} />
+                <Text style={[styles.balanceBadgeText, { color: colors.teal, writingDirection: direction }]}>{balanceChecking ? t('جارٍ التحقق', 'Checking') : activeBalance ? t('نشط', 'Active') : t('غير نشط', 'Inactive')}</Text>
+              </View>
+            ) : null}
+          </View>
+          <Text numberOfLines={2} style={[styles.toolBody, activeBalance ? { color: colors.accentForeground, fontFamily: 'Inter_600SemiBold' } : null, { writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{activeBalance ? `${formatNumber(activeBalance.remainingMinutes)} ${t('دقيقة متاحة', 'minutes available')} · ${formatNumber(activeBalance.sessionsRemaining)} ${t('جلسة متبقية', 'sessions left')}${activeBalance.planName ? ` · ${activeBalance.planName}` : ''}` : t(item.body, menuTranslations[item.body] ?? item.body)}</Text>
         </View>
         <View style={[styles.toolArrow, { backgroundColor: colors.card, borderColor: background }]}>
           <Icon name={isRTL ? 'arrow-left' : 'arrow-right'} size={14} color={tone} />
@@ -247,6 +290,9 @@ const styles = StyleSheet.create({
   toolTitle: { width: '100%', fontSize: 12.5, lineHeight: 18, fontFamily: 'Inter_700Bold' },
   toolBody: { width: '100%', fontSize: 10, lineHeight: 15, marginTop: 3, fontFamily: 'Inter_400Regular' },
   toolArrow: { width: 30, height: 30, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  balanceBadge: { minHeight: 20, borderRadius: 7, paddingHorizontal: 7, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  balanceBadgeDot: { width: 4, height: 4, borderRadius: 2 },
+  balanceBadgeText: { fontSize: 8.5, fontFamily: 'Inter_700Bold' },
   support: { minHeight: 72, borderRadius: 19, borderWidth: 1, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
   supportIcon: { width: 37, height: 37, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   supportCopy: { flex: 1, alignItems: 'flex-end' },
