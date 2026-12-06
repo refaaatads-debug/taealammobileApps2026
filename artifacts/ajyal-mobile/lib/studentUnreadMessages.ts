@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-const BOOKING_ID_BATCH_SIZE = 40;
+const BOOKING_ID_BATCH_SIZE = 30;
 
 export async function getStudentUnreadChatMessageCount(
   client: SupabaseClient | null,

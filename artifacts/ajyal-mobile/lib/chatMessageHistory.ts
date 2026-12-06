@@ -5,7 +5,7 @@ type ChatHistoryQueryResult<Row extends ChatHistoryRow> = {
   error: unknown | null;
 };
 
-export const CHAT_HISTORY_BOOKING_BATCH_SIZE = 40;
+export const CHAT_HISTORY_BOOKING_BATCH_SIZE = 30;
 
 export function bookingMessageRealtimeFilters(bookingIds: string[]): string[] {
   return [...new Set(bookingIds.map(String).map((id) => id.trim()).filter(Boolean))]

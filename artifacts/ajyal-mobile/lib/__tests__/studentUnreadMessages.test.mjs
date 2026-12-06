@@ -77,7 +77,7 @@ test("batches booking IDs to stay within PostgREST query limits", async () => {
 
   const messageQueries = client.calls.filter((call) => call.table === "chat_messages");
   assert.equal(count, 0);
-  assert.deepEqual(messageQueries.map((call) => call.filters.booking_id.length), [40, 1]);
+  assert.deepEqual(messageQueries.map((call) => call.filters.booking_id.length), [30, 11]);
 });
 
 test("does not hide unread-message query failures", async () => {

@@ -13,6 +13,8 @@ import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { getReadChatMessageIds, subscribeToChatReadState } from '@/lib/localChatReadState';
 import { bookingMessageRealtimeFilters } from '@/lib/chatMessageHistory';
 
+const UNREAD_BOOKING_ID_BATCH_SIZE = 30;
+
 type BrandIconName = keyof typeof MaterialCommunityIcons.glyphMap;
 
 export default function TabLayout() {
@@ -166,15 +168,26 @@ function useUnreadMessageCount() {
         }
 
         const bookingIds = bookingsResult.data.map((row) => String(row.id));
-        const [readMessageIds, messagesResult] = await Promise.all([
+        // Batch the in-list: one long URL (many booking ids) exceeds the
+        // reverse proxy header buffer and comes back as a 502.
+        const bookingIdBatches: string[][] = [];
+        for (let index = 0; index < bookingIds.length; index += UNREAD_BOOKING_ID_BATCH_SIZE) {
+          bookingIdBatches.push(bookingIds.slice(index, index + UNREAD_BOOKING_ID_BATCH_SIZE));
+        }
+        const client = supabase;
+        const [readMessageIds, ...batchResults] = await Promise.all([
           getReadChatMessageIds(userId),
-          supabase
-            .from('chat_messages')
-            .select('id,sender_id')
-            .in('booking_id', bookingIds)
-            .neq('sender_id', userId),
+          ...bookingIdBatches.map((batch) =>
+            client
+              .from('chat_messages')
+              .select('id,sender_id')
+              .in('booking_id', batch)
+              .neq('sender_id', userId),
+          ),
         ]);
-        if (messagesResult.error) throw messagesResult.error;
+        const failedBatch = batchResults.find((result) => result.error);
+        if (failedBatch?.error) throw failedBatch.error;
+        const messagesResult = { data: batchResults.flatMap((result) => result.data ?? []) };
         return {
           bookingIds,
           unreadIds: (messagesResult.data ?? [])

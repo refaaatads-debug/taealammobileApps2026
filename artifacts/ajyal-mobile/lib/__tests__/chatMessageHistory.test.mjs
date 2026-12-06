@@ -48,7 +48,7 @@ test("loads history across every booking for one participant in bounded, dedupli
     };
   });
 
-  assert.deepEqual(requestedBatches.map((batch) => batch.length), [40, 1]);
+  assert.deepEqual(requestedBatches.map((batch) => batch.length), [CHAT_HISTORY_BOOKING_BATCH_SIZE, 1]);
   assert.equal(requestedBatches.flat().filter((id) => id === "booking-0").length, 1);
   assert.equal(history.length, CHAT_HISTORY_BOOKING_BATCH_SIZE + 1);
   assert.equal(history.at(-1).booking_id, "booking-0");

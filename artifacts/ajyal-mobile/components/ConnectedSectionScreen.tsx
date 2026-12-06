@@ -399,8 +399,16 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
           })
           .map((booking) => text(booking, "teacher_id"))
           .filter(Boolean))] as string[];
+        const sessionsBatches: string[][] = [];
+        for (let index = 0; index < bookingIds.length; index += 30) sessionsBatches.push(bookingIds.slice(index, index + 30));
+        const client = supabase;
         const [sessionsResult, profilesResult, teacherProfilesResult] = await Promise.all([
-          supabase.from("sessions").select("booking_id, duration_minutes, duration_seconds, deducted_minutes, short_session, started_at, ended_at").in("booking_id", bookingIds),
+          Promise.all(sessionsBatches.map((batch) =>
+            client.from("sessions").select("booking_id, duration_minutes, duration_seconds, deducted_minutes, short_session, started_at, ended_at").in("booking_id", batch),
+          )).then((results) => ({
+            data: results.flatMap((result) => result.data ?? []),
+            error: results.find((result) => result.error)?.error ?? null,
+          })),
           teacherIds.length ? supabase.from("public_profiles").select("user_id, full_name").in("user_id", teacherIds) : Promise.resolve({ data: [], error: null }),
           teachersNeedingSubjectFallback.length
             ? supabase.from("public_teacher_profiles").select("id, user_id").in("user_id", teachersNeedingSubjectFallback)

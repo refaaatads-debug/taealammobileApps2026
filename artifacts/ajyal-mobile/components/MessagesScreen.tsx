@@ -55,9 +55,10 @@ import {
   mergeChatMessageRows,
 } from "@/lib/chatMessageHistory";
 import { setActiveChatBookingIds } from "@/lib/activeChatNotifications";
+import { withTimeout } from "@/lib/asyncTimeout";
 
 type Row = Record<string, any>;
-const POSTGREST_IN_BATCH_SIZE = 40;
+const POSTGREST_IN_BATCH_SIZE = 30;
 const MESSAGE_END_THRESHOLD = 96;
 
 type Participant = {
@@ -924,12 +925,16 @@ function ConversationView({
   const insertMessage = async (payload: { content: string; kind?: "text" | "file" | "voice"; asset?: { url: string; name: string; type: string; path?: string } }) => {
     if (!supabase || !bookingId) return;
     shouldStickToBottomRef.current = true;
-    const result = await supabase.from("chat_messages").insert({
-      booking_id: bookingId,
-      sender_id: userId,
-      content: payload.content || attachmentLabel(payload.asset?.type, payload.asset?.name) || "مرفق",
-      ...(payload.asset ? { file_url: payload.asset.url, file_name: payload.asset.name, file_type: payload.asset.type } : {}),
-    }).select().single();
+    const result = await withTimeout(
+      supabase.from("chat_messages").insert({
+        booking_id: bookingId,
+        sender_id: userId,
+        content: payload.content || attachmentLabel(payload.asset?.type, payload.asset?.name) || "مرفق",
+        ...(payload.asset ? { file_url: payload.asset.url, file_name: payload.asset.name, file_type: payload.asset.type } : {}),
+      }).select().single(),
+      12_000,
+      "Chat message insert timed out",
+    );
     if (result.error) throw result.error;
     await customFetch<{ delivered: boolean }>("/api/push/messages", {
       method: "POST",
@@ -1391,14 +1396,18 @@ export default function MessagesScreen() {
     try {
       const client = supabase;
       if (!client) throw new Error("Chat history is unavailable.");
-      const history = await loadParticipantChatHistory(participant.bookingIds, async (bookingIdBatch) => {
-        const result = await client
-          .from("chat_messages")
-          .select("id,booking_id,sender_id,content,file_url,file_name,file_type,created_at")
-          .in("booking_id", bookingIdBatch)
-          .order("created_at", { ascending: true });
-        return { data: result.data as Row[] | null, error: result.error };
-      });
+      const history = await withTimeout(
+        loadParticipantChatHistory(participant.bookingIds, async (bookingIdBatch) => {
+          const result = await client
+            .from("chat_messages")
+            .select("id,booking_id,sender_id,content,file_url,file_name,file_type,created_at")
+            .in("booking_id", bookingIdBatch)
+            .order("created_at", { ascending: true });
+          return { data: result.data as Row[] | null, error: result.error };
+        }),
+        12_000,
+        "Chat history request timed out",
+      );
       if (requestId !== threadHistoryRequestRef.current) return;
       setThreadHistory((current) => ({
         key,
