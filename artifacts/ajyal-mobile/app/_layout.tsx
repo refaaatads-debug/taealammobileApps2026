@@ -8,6 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { clearPersistedQueryCache, queryClient, setPersistUser, startQueryPersistence, wireFocusManager } from '@/lib/queryClient';
 import { clearChatListSnapshot } from '@/lib/chatListCache';
+import { clearCachedThreads } from '@/lib/chatThreadCache';
 import { startRealtimeKeeper } from '@/lib/realtimeKeeper';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useOwnPresence } from '@/lib/presence';
@@ -184,6 +185,7 @@ function RootLayoutNav() {
     if (!authLoading && !user) {
       void clearPersistedQueryCache();
       clearChatListSnapshot();
+      clearCachedThreads();
     }
   }, [authLoading, user]);
 
