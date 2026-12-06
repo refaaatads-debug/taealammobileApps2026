@@ -47,6 +47,8 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 export default function SupportCenterScreen({ mode = "support" }: { mode?: "support" | "help" } = {}) {
+  const supportMessagesRef = useRef<ScrollView>(null);
+  const aiMessagesRef = useRef<ScrollView>(null);
   const colors = useColors();
   const { user } = useAuth();
   const { t, direction } = useAppPreferences();
@@ -367,7 +369,7 @@ export default function SupportCenterScreen({ mode = "support" }: { mode?: "supp
             ) : null}
             {loading ? <View style={styles.center}><ActivityIndicator color={colors.teal} /></View> : error ? <EmptyState icon="alert-circle" title={t("تعذر تحميل الدعم", "Unable to load support")} body={error} action={t("إعادة المحاولة", "Try again")} onAction={() => void loadTickets()} /> : ticketId ? (
               <View style={styles.flex}>
-                <ScrollView style={[styles.messages, styles.wideContent]} contentContainerStyle={styles.messagesContent} showsVerticalScrollIndicator={false} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled">
+                <ScrollView ref={supportMessagesRef} onContentSizeChange={() => supportMessagesRef.current?.scrollToEnd({ animated: false })} style={[styles.messages, styles.wideContent]} contentContainerStyle={styles.messagesContent} showsVerticalScrollIndicator={false} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled">
                   {messages.length ? messages.map((message) => {
                     const mine = message.is_admin !== true;
                     return <View key={String(message.id)} style={[styles.messageBubble, { alignSelf: mine ? "flex-end" : "flex-start", backgroundColor: mine ? colors.primary : colors.card, borderColor: colors.border }]}><Text style={[styles.messageText, { color: mine ? colors.primaryForeground : colors.foreground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{text(message, "content")}</Text><Text style={[styles.messageDate, { color: mine ? colors.tint : colors.mutedForeground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{dateLabel(message)}</Text></View>;
@@ -397,7 +399,7 @@ export default function SupportCenterScreen({ mode = "support" }: { mode?: "supp
           </View>
         ) : (
           <View style={styles.flex}>
-             <ScrollView style={[styles.aiMessages, styles.wideContent]} contentContainerStyle={styles.aiContent} showsVerticalScrollIndicator={false} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled">
+             <ScrollView ref={aiMessagesRef} onContentSizeChange={() => aiMessagesRef.current?.scrollToEnd({ animated: false })} style={[styles.aiMessages, styles.wideContent]} contentContainerStyle={styles.aiContent} showsVerticalScrollIndicator={false} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled">
                <View style={[styles.aiHeader, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
                 <View style={[styles.aiAvatar, { backgroundColor: colors.navySoft }]}><Icon name="star" size={24} color={colors.primary} /><View style={[styles.aiOnline, { backgroundColor: colors.teal }]} /></View>
                  <View style={[styles.aiHeaderCopy, { alignItems: isRTL ? "flex-end" : "flex-start" }]}><Text style={[styles.aiTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("المساعد الذكي", "AI assistant")}</Text><Text style={[styles.aiSubtitle, { color: colors.mutedForeground, writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("متصل دائماً · يفهم بياناتك", "Always available · understands your account")}</Text></View>
