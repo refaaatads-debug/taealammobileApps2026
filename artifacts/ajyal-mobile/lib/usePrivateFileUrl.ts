@@ -2,60 +2,117 @@ import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "./auth";
 import { supabase, supabaseUrl } from "./supabase";
-import { createPrivateFileRequestGate, PRIVATE_FILE_REFRESH_MS, signPrivateFile } from "./privateFiles";
+import {
+  createPrivateFileRequestGate,
+  PRIVATE_FILE_REFRESH_MS,
+  PRIVATE_FILE_TTL_SECONDS,
+  signPrivateFile,
+} from "./privateFiles";
+
+// A signed URL stays usable for PRIVATE_FILE_TTL_SECONDS. Keep showing it until
+// shortly before that, so re-signing in the background never flips the UI back to
+// "loading".
+const URL_SAFETY_MARGIN_MS = 20_000;
+const RESIGN_WHEN_LEFT_MS = 60_000;
+const SIGN_RETRIES = 2;
+
+type Result = {
+  baseKey: string;
+  url: string | null;
+  status: "loading" | "ready" | "error";
+  signedAt: number;
+};
+
+const EMPTY: Result = { baseKey: "", url: null, status: "loading", signedAt: 0 };
+
+function validUntil(result: Result) {
+  return result.signedAt + PRIVATE_FILE_TTL_SECONDS * 1000 - URL_SAFETY_MARGIN_MS;
+}
 
 export function usePrivateFileUrl(value: string, bucket: string) {
   const { user } = useAuth();
   const owner = user?.id ?? "";
-  const [revision, setRevision] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const [resetCount, setResetCount] = useState(0);
   const gate = useRef(createPrivateFileRequestGate()).current;
-  const [result, setResult] = useState({ key: "", url: null as string | null, status: "loading" as "loading" | "ready" | "error", expiresAt: 0 });
-  const key = JSON.stringify([owner, revision, value, bucket, attempt]);
+  const [result, setResult] = useState<Result>(EMPTY);
+  const resultRef = useRef<Result>(EMPTY);
+  resultRef.current = result;
+  // The URL depends only on who is signed in, which file and which bucket.
+  // Token refreshes and foreground events must not change this key.
+  const baseKey = JSON.stringify([owner, value, bucket, resetCount]);
+
+  // Only a real change of identity invalidates URLs: sign-out or a user update.
+  // TOKEN_REFRESHED / INITIAL_SESSION / SIGNED_IN of the same user are ignored.
   useEffect(() => {
     if (!supabase) return;
-    const { data } = supabase.auth.onAuthStateChange(() => {
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       gate.invalidate();
-      setResult({ key: "", url: null, status: "loading", expiresAt: 0 });
-      setRevision((current) => current + 1);
+      setResult(EMPTY);
+      setResetCount((current) => current + 1);
     });
     return () => data.subscription.unsubscribe();
   }, [gate]);
+
+  // Re-sign when the app returns to the foreground only if the current URL is
+  // close to expiry.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      const current = resultRef.current;
+      if (current.status !== "ready" || validUntil(current) - Date.now() < RESIGN_WHEN_LEFT_MS) {
+        setAttempt((n) => n + 1);
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
   useEffect(() => {
     const request = gate.begin();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = () => {
-      gate.invalidate();
-      setResult({ key: "", url: null, status: "loading", expiresAt: 0 });
-      setAttempt((current) => current + 1);
-    };
-    setResult({ key, url: null, status: "loading", expiresAt: 0 });
-    const appState = AppState.addEventListener("change", (state) => {
-      if (state === "active") refresh();
-    });
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const previous = resultRef.current;
+    const hasUsableUrl = previous.baseKey === baseKey && previous.status === "ready" && Date.now() < validUntil(previous);
+    // Keep the URL that is already on screen while a new one is requested.
+    if (!hasUsableUrl) setResult({ baseKey, url: null, status: "loading", signedAt: 0 });
+
     if (!owner || !value) {
-      setResult({ key, url: null, status: "error", expiresAt: 0 });
-    } else {
-      const requestedAt = Date.now();
-      void signPrivateFile(supabase, value, bucket, supabaseUrl).then((url) => {
-        if (!gate.isCurrent(request)) return;
-        const expiresAt = requestedAt + PRIVATE_FILE_REFRESH_MS;
-        if (expiresAt <= Date.now()) { refresh(); return; }
-        setResult({ key, url, status: "ready", expiresAt });
-        timer = setTimeout(refresh, expiresAt - Date.now());
-      }).catch(() => {
-        if (gate.isCurrent(request)) setResult({ key, url: null, status: "error", expiresAt: 0 });
-      });
+      setResult({ baseKey, url: null, status: "error", signedAt: 0 });
+      return () => { gate.invalidate(); };
     }
+
+    const sign = (retriesLeft: number) => {
+      const requestedAt = Date.now();
+      signPrivateFile(supabase, value, bucket, supabaseUrl).then((url) => {
+        if (!gate.isCurrent(request)) return;
+        setResult({ baseKey, url, status: "ready", signedAt: requestedAt });
+        timer = setTimeout(() => setAttempt((n) => n + 1), Math.max(1_000, PRIVATE_FILE_REFRESH_MS - (Date.now() - requestedAt)));
+      }).catch(() => {
+        if (!gate.isCurrent(request)) return;
+        if (retriesLeft > 0) {
+          retryTimer = setTimeout(() => sign(retriesLeft - 1), 1_000);
+          return;
+        }
+        const current = resultRef.current;
+        // A failed background re-sign must not break a URL that still works.
+        if (current.baseKey === baseKey && current.status === "ready" && Date.now() < validUntil(current)) return;
+        setResult({ baseKey, url: null, status: "error", signedAt: 0 });
+      });
+    };
+    sign(SIGN_RETRIES);
+
     return () => {
       gate.invalidate();
       if (timer) clearTimeout(timer);
-      appState.remove();
+      if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [key, owner, value, bucket, gate]);
-  const visible = result.key === key && owner && (result.status !== "ready" || Date.now() < result.expiresAt);
+  }, [baseKey, attempt, owner, value, bucket, gate]);
+
+  const visible = result.baseKey === baseKey && Boolean(owner)
+    && (result.status !== "ready" || Date.now() < validUntil(result));
   return {
-    status: visible ? result.status : "loading" as const,
+    status: visible ? result.status : ("loading" as const),
     url: visible ? result.url : null,
     retry: () => { gate.invalidate(); setAttempt((current) => current + 1); },
   };

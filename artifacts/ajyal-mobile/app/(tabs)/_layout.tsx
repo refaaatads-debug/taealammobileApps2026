@@ -139,7 +139,7 @@ function useUnreadMessageCount() {
   const bookingIds = bookingState.userId === userId ? bookingState.ids : [];
   const bookingIdsKey = bookingIds.join(',');
 
-  const load = useCallback(async () => {
+  const loadCore = useCallback(async () => {
     const requestId = ++requestRef.current;
     if (!supabase || !userId) {
       setCount(0);
@@ -227,6 +227,38 @@ function useUnreadMessageCount() {
     }
   }, [queryClient, userId]);
 
+  // Coalesce triggers: realtime bursts, read-state changes and foregrounding
+  // often arrive together, and each one used to start its own full bookings +
+  // chat_messages reload (the serialized request bursts behind the badge).
+  const loadInFlightRef = useRef(false);
+  const loadPendingRef = useRef(false);
+  const loadDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const load = useCallback(async () => {
+    if (loadInFlightRef.current) {
+      loadPendingRef.current = true;
+      return;
+    }
+    loadInFlightRef.current = true;
+    try {
+      do {
+        loadPendingRef.current = false;
+        await loadCore();
+      } while (loadPendingRef.current);
+    } finally {
+      loadInFlightRef.current = false;
+    }
+  }, [loadCore]);
+  const scheduleLoad = useCallback(() => {
+    if (loadDebounceRef.current) clearTimeout(loadDebounceRef.current);
+    loadDebounceRef.current = setTimeout(() => {
+      loadDebounceRef.current = null;
+      void load();
+    }, 750);
+  }, [load]);
+  useEffect(() => () => {
+    if (loadDebounceRef.current) clearTimeout(loadDebounceRef.current);
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -247,7 +279,7 @@ function useUnreadMessageCount() {
           filter: `booking_id=eq.${bookingId}`,
         }, (payload) => {
         if (payload.eventType !== 'INSERT') {
-          void load();
+          scheduleLoad();
           return;
         }
         const message = payload.new as { id?: unknown; sender_id?: unknown };
@@ -275,24 +307,24 @@ function useUnreadMessageCount() {
         schema: 'public',
         table: 'bookings',
         filter: `student_id=eq.${userId}`,
-      }, () => void load())
+      }, () => scheduleLoad())
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
         table: 'bookings',
         filter: `teacher_id=eq.${userId}`,
-      }, () => void load())
+      }, () => scheduleLoad())
       .subscribe();
     return () => {
       for (const chatChannel of chatChannels) void client.removeChannel(chatChannel);
       void client.removeChannel(bookingsChannel);
     };
-  }, [bookingIdsKey, load, queryClient, userId]);
+  }, [bookingIdsKey, scheduleLoad, queryClient, userId]);
 
   useEffect(() => {
     if (!userId) return undefined;
     const unsubscribeReadState = subscribeToChatReadState((changedUserId) => {
-      if (changedUserId === userId) void load();
+      if (changedUserId === userId) scheduleLoad();
     });
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void load();
@@ -301,7 +333,7 @@ function useUnreadMessageCount() {
       unsubscribeReadState();
       appStateSubscription.remove();
     };
-  }, [load, userId]);
+  }, [load, scheduleLoad, userId]);
 
   return count;
 }

@@ -22,12 +22,17 @@ function createClient({ bookings = [], messages = [], errorByTable = {} } = {}) 
           filters[column] = values;
           return query;
         },
+        neq(column, value) {
+          filters.neq = { column, value };
+          return query;
+        },
         then(resolve, reject) {
           if (errorByTable[table]) {
             return Promise.resolve({ data: null, error: errorByTable[table] }).then(resolve, reject);
           }
           const source = table === "bookings" ? bookings : messages;
           const data = source.filter((row) => {
+            if (filters.neq && row[filters.neq.column] === filters.neq.value) return false;
             if (table === "bookings") return row.student_id === filters.student_id;
             return filters.booking_id.includes(row.booking_id);
           });
@@ -64,6 +69,7 @@ test("counts only incoming messages that are not in the local read set", async (
   assert.equal(count, 2);
   assert.equal(client.calls[0].filters.student_id, "student-1");
   assert.equal(client.calls[1].filters.booking_id.length, 2);
+  assert.deepEqual(client.calls[1].filters.neq, { column: "sender_id", value: "student-1" });
 });
 
 test("batches booking IDs to stay within PostgREST query limits", async () => {

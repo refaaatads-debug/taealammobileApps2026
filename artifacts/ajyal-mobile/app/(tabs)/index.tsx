@@ -194,20 +194,19 @@ export default function HomeScreen() {
       const readMessageIds = await getReadChatMessageIds(profile.id);
       return getStudentUnreadChatMessageCount(supabase, profile.id, readMessageIds);
     },
-    staleTime: 30_000,
-    refetchInterval: canLoadRoleData && !isTeacher ? 60_000 : false,
+    // The tab-bar badge hook keeps this same key live (realtime inserts,
+    // read-state changes, foreground reloads), so this query only re-fetches
+    // as a backstop instead of polling on its own interval.
+    staleTime: 60_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
   });
   useFocusEffect(useCallback(() => {
-    if (canLoadRoleData && !isTeacher && profile?.id && supabase) {
-      void unreadChatQuery.refetch();
-    }
     if (canLoadRoleData && !isTeacher) {
       void studentDashboardQuery.refetch();
       void studentBalanceQuery.refetch();
     }
-  }, [canLoadRoleData, isTeacher, profile?.id, studentBalanceQuery.refetch, studentDashboardQuery.refetch, unreadChatQuery.refetch]));
+  }, [canLoadRoleData, isTeacher, studentBalanceQuery.refetch, studentDashboardQuery.refetch]));
   useFocusEffect(useCallback(() => {
     const client = supabase;
     if (!client || !canLoadRoleData || !isTeacher || !profile?.id) return undefined;

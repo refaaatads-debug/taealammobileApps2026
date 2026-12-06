@@ -1,5 +1,17 @@
 export const PRIVATE_FILE_TTL_SECONDS = 300;
 export const PRIVATE_FILE_REFRESH_MS = 240_000;
+/** Each network step of signing must settle within this time, or signing fails fast instead of hanging. */
+export const PRIVATE_FILE_SIGN_TIMEOUT_MS = 10_000;
+
+function withDeadline<T>(promise: PromiseLike<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
 
 export function privateStoragePath(value: string, bucket: string, storageUrl: string): string | null {
   if (!value || value !== value.trim() || /[\\\u0000-\u001f\u007f]/.test(value)) return null;
@@ -38,12 +50,16 @@ type SigningClient = {
 export async function signPrivateFile(client: SigningClient | null, value: string, bucket: string, storageUrl: string): Promise<string> {
   const path = privateStoragePath(value, bucket, storageUrl);
   if (!path || !client) throw new Error("تعذر إعداد رابط آمن للمرفق");
-  const before = await client.auth.getSession();
+  const before = await withDeadline(client.auth.getSession(), PRIVATE_FILE_SIGN_TIMEOUT_MS, "Attachment session lookup timed out");
   const session = before.data.session;
   if (before.error || !session) throw new Error("Private attachment requires an active session.");
-  const result = await client.storage.from(bucket).createSignedUrl(path, PRIVATE_FILE_TTL_SECONDS);
+  const result = await withDeadline(
+    client.storage.from(bucket).createSignedUrl(path, PRIVATE_FILE_TTL_SECONDS),
+    PRIVATE_FILE_SIGN_TIMEOUT_MS,
+    "Attachment link request timed out",
+  );
   if (result.error || !result.data?.signedUrl) throw new Error(result.error?.message || "تعذر إعداد رابط آمن للمرفق");
-  const after = await client.auth.getSession();
+  const after = await withDeadline(client.auth.getSession(), PRIVATE_FILE_SIGN_TIMEOUT_MS, "Attachment session lookup timed out");
   if (after.error || after.data.session?.user.id !== session.user.id || after.data.session?.access_token !== session.access_token) {
     throw new Error("Attachment session changed. Try again.");
   }

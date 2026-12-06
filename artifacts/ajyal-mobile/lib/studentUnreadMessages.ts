@@ -22,16 +22,29 @@ export async function getStudentUnreadChatMessageCount(
   )];
   if (!bookingIds.length) return 0;
 
-  let unreadCount = 0;
+  // Batch the in-list (one long URL comes back as a 502) but fire the batches
+  // in parallel: serialized rounds made the unread count the slowest query on
+  // the home screen. The server-side neq keeps the student's own messages out
+  // of the payload.
+  const batches: string[][] = [];
   for (let offset = 0; offset < bookingIds.length; offset += BOOKING_ID_BATCH_SIZE) {
-    const batch = bookingIds.slice(offset, offset + BOOKING_ID_BATCH_SIZE);
-    const messagesResult = await client
-      .from("chat_messages")
-      .select("id,sender_id")
-      .in("booking_id", batch);
-    if (messagesResult.error) throw messagesResult.error;
+    batches.push(bookingIds.slice(offset, offset + BOOKING_ID_BATCH_SIZE));
+  }
+  const batchResults = await Promise.all(
+    batches.map((batch) =>
+      client
+        .from("chat_messages")
+        .select("id,sender_id")
+        .in("booking_id", batch)
+        .neq("sender_id", userId),
+    ),
+  );
+  const failedBatch = batchResults.find((result) => result.error);
+  if (failedBatch?.error) throw failedBatch.error;
 
-    for (const message of messagesResult.data ?? []) {
+  let unreadCount = 0;
+  for (const result of batchResults) {
+    for (const message of result.data ?? []) {
       if (
         message.sender_id !== userId &&
         typeof message.id === "string" &&
