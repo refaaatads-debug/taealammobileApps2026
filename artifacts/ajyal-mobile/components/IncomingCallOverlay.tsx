@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert, Animated, Easing, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, usePathname } from 'expo-router';
+import { usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, BRAND_ICON } from '@/components/AjyalUI';
 import { useAuth } from '@/lib/auth';
@@ -134,11 +134,8 @@ export function IncomingCallOverlay() {
   const acceptAndOpenRoom = async () => {
     try {
       await acceptCall();
-      // A booking-linked call is also the user's request to enter the platform
-      // session. Standalone calls keep the audio overlay only.
-      if (call.roomId && !call.roomId.startsWith('call:') && !call.roomId.startsWith('test-')) {
-        router.push({ pathname: '/live-session', params: { booking: call.roomId } });
-      }
+      // Internal calls are independent of bookings/sessions: the call lives
+      // entirely in this overlay, which shows the active-call controls.
     } catch (error) {
       Alert.alert('تعذر قبول المكالمة', error instanceof Error ? error.message : 'حاول مرة أخرى.');
     }
