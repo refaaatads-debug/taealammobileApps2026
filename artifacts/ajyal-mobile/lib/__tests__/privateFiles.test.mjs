@@ -97,7 +97,7 @@ test("certificate external hosts and non-certificate objects are rejected withou
 
 test("chat hook wires expiry, foreground, identity and stale-result protection", () => {
   const source = readFileSync(new URL("../usePrivateFileUrl.ts", import.meta.url), "utf8");
-  for (const token of ["onAuthStateChange", "gate.isCurrent(request)", "AppState.addEventListener", "setTimeout(refresh", "result.key === key", "Date.now() < result.expiresAt", "clearTimeout(timer)"]) assert.ok(source.includes(token));
+  for (const token of ["onAuthStateChange", "gate.isCurrent(request)", "AppState.addEventListener", "PRIVATE_FILE_REFRESH_MS", "result.baseKey === baseKey", "validUntil(result)", "clearTimeout(timer)", '"SIGNED_OUT"', '"USER_UPDATED"', "RESIGN_WHEN_LEFT_MS"]) assert.ok(source.includes(token));
   const chat = readFileSync(new URL("../../components/MessagesScreen.tsx", import.meta.url), "utf8");
   assert.ok(chat.includes('usePrivateFileUrl(url, "chat-files")'));
   assert.ok(!chat.includes("if (!path) return url"));

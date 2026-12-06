@@ -374,6 +374,12 @@ function toUploadAsset(asset: { uri: string; name?: string | null; mimeType?: st
   };
 }
 
+const CHAT_FILE_READ_TIMEOUT_MS = 20_000;
+const CHAT_UPLOAD_TIMEOUT_MS = 60_000;
+const CHAT_BACKGROUND_TIMEOUT_MS = 15_000;
+const CHAT_PROBE_TIMEOUT_MS = 10_000;
+const MESSAGES_LOAD_TASKS_TIMEOUT_MS = 15_000;
+
 async function uploadToChat(asset: UploadAsset, bookingId: string) {
   if (!supabase) throw new Error("لا يوجد اتصال بالمنصة");
   if (asset.size && asset.size > 10 * 1024 * 1024) {
@@ -383,14 +389,27 @@ async function uploadToChat(asset: UploadAsset, bookingId: string) {
   const path = `${bookingId}/${Date.now()}-${safeName}`;
   let body: File | Blob | ArrayBuffer = asset.file as File;
   if (!body || Platform.OS !== "web") {
-    const response = await fetch(asset.uri);
+    // Local file read: bounded so a stuck read can never leave the bubble on "sending".
+    const response = await withTimeout(fetch(asset.uri), CHAT_FILE_READ_TIMEOUT_MS, "Reading the attachment timed out");
     // Native Supabase uploads are more reliable with an ArrayBuffer than a
     // Blob returned by the Expo file picker or recorder.
-    body = Platform.OS === "web" ? await response.blob() : await response.arrayBuffer();
+    body = await withTimeout(
+      Platform.OS === "web" ? response.blob() : response.arrayBuffer(),
+      CHAT_FILE_READ_TIMEOUT_MS,
+      "Reading the attachment timed out",
+    );
   }
-  const upload = await supabase.storage.from("chat-files").upload(path, body, {
-    contentType: asset.mimeType,
-    upsert: false,
+  const upload = await withTimeout(
+    supabase.storage.from("chat-files").upload(path, body, {
+      contentType: asset.mimeType,
+      upsert: false,
+    }),
+    CHAT_UPLOAD_TIMEOUT_MS,
+    "Attachment upload timed out",
+  ).catch((uploadError) => {
+    // A timed-out upload may still land on the server; remove it best-effort so it does not linger.
+    void supabase?.storage.from("chat-files").remove([path]).catch(() => undefined);
+    throw uploadError;
   });
   if (upload.error) throw upload.error;
   // Persist only the object path, regardless of the current bucket setting. Resolve a
@@ -414,16 +433,22 @@ function VoiceMessage({
   // return 500 and the player otherwise retries every failed load several
   // times, flooding the network and logs during live sessions. One Range probe
   // per message, then either a working player or a static unavailable note.
-  const [probe, setProbe] = useState<"pending" | "ok" | "bad">("pending");
+  const [probe, setProbe] = useState<"pending" | "ok" | "bad" | "timeout">("pending");
   useEffect(() => {
     let active = true;
-    setProbe("pending");
-    if (fileState === "ready" && url) {
-      fetch(url, { headers: { Range: "bytes=0-0" } })
-        .then((r) => { if (active) setProbe(r.ok || r.status === 206 ? "ok" : "bad"); })
-        .catch(() => { if (active) setProbe("bad"); });
-    }
-    return () => { active = false; };
+    // Keep a working player while the URL is swapped for a fresh signed one.
+    setProbe((current) => (current === "ok" && fileState === "ready" ? "ok" : "pending"));
+    if (fileState !== "ready" || !url) return () => { active = false; };
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      if (active) setProbe((current) => (current === "ok" ? "ok" : "timeout"));
+      controller.abort();
+    }, CHAT_PROBE_TIMEOUT_MS);
+    fetch(url, { headers: { Range: "bytes=0-0" }, signal: controller.signal })
+      .then((r) => { if (active) setProbe(r.ok || r.status === 206 ? "ok" : "bad"); })
+      .catch(() => { if (active) setProbe((current) => (current === "ok" ? "ok" : "timeout")); })
+      .finally(() => clearTimeout(timer));
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
   }, [fileState, url]);
   const player = useAudioPlayer(probe === "ok" ? url : null, { updateInterval: 250 });
   const audioStatus = useAudioPlayerStatus(player);
@@ -936,16 +961,24 @@ function ConversationView({
       "Chat message insert timed out",
     );
     if (result.error) throw result.error;
-    await customFetch<{ delivered: boolean }>("/api/push/messages", {
-      method: "POST",
-      body: JSON.stringify({
-        bookingId,
-        recipientId: participant.participantId,
-        kind: payload.kind ?? "text",
-      }),
-    }).catch(() => undefined);
-    // The message is already saved at this point. A failed refresh must not show a send error.
-    try { await onReload(); } catch { /* realtime or the next refresh will pick it up */ }
+    // The message is saved. Return now so the sending bubble / busy state ends right away.
+    // Push notification and list refresh run in the background with their own time limits;
+    // neither can keep the UI on "sending" and neither can report a send error.
+    const recipientId = participant.participantId;
+    const messageKind = payload.kind ?? "text";
+    const sentBookingId = bookingId;
+    void (async () => {
+      await withTimeout(
+        customFetch<{ delivered: boolean }>("/api/push/messages", {
+          method: "POST",
+          body: JSON.stringify({ bookingId: sentBookingId, recipientId, kind: messageKind }),
+        }),
+        CHAT_BACKGROUND_TIMEOUT_MS,
+        "Push notification request timed out",
+      ).catch(() => undefined);
+      // Realtime or the next refresh will pick the message up if this fails.
+      await withTimeout(onReload(), CHAT_BACKGROUND_TIMEOUT_MS, "Chat refresh timed out").catch(() => undefined);
+    })();
   };
 
   const send = async () => {
@@ -1429,7 +1462,8 @@ export default function MessagesScreen() {
     }
   }, []);
 
-  const load = useCallback(async (options: { showLoading?: boolean } = {}) => {
+  const backgroundLoadRef = useRef<Promise<void> | null>(null);
+  const loadNow = useCallback(async (options: { showLoading?: boolean } = {}) => {
     const requestId = ++loadRequestRef.current;
     const showLoading = options.showLoading ?? true;
     if (!supabase || !user) {
@@ -1508,7 +1542,15 @@ export default function MessagesScreen() {
       }).catch((messageFailure) => {
         console.warn("[messages] message history failed:", messageFailure);
       });
-      await Promise.all([profilesTask, messagesTask]);
+      // Bounded: a stalled profile/message request must not keep load() (and everything that
+      // awaits it, such as the post-send refresh) pending forever. The list is already shown.
+      await withTimeout(
+        Promise.all([profilesTask, messagesTask]),
+        MESSAGES_LOAD_TASKS_TIMEOUT_MS,
+        "Messages load timed out",
+      ).catch((taskTimeout) => {
+        console.warn("[messages] background load did not finish:", taskTimeout instanceof Error ? taskTimeout.message : taskTimeout);
+      });
     } catch (loadError) {
       if (requestId !== loadRequestRef.current) return;
       console.warn(
@@ -1520,6 +1562,20 @@ export default function MessagesScreen() {
       if (requestId === loadRequestRef.current) setLoading(false);
     }
   }, [user?.id]);
+
+  // Background reloads (realtime events, post-send refresh) share one in-flight request
+  // instead of each starting a full bookings + profiles + messages fan-out.
+  const load = useCallback((options: { showLoading?: boolean } = {}): Promise<void> => {
+    if (options.showLoading === false) {
+      if (backgroundLoadRef.current) return backgroundLoadRef.current;
+      const run = loadNow(options).finally(() => {
+        if (backgroundLoadRef.current === run) backgroundLoadRef.current = null;
+      });
+      backgroundLoadRef.current = run;
+      return run;
+    }
+    return loadNow(options);
+  }, [loadNow]);
 
   useEffect(() => {
     void load();
@@ -1554,6 +1610,7 @@ export default function MessagesScreen() {
     const bookingIds = new Set(bookings.map((booking) => String(booking.id)));
     const bookingIdList = [...bookingIds];
     const channelName = `mobile-chat-${user.id}-${Date.now()}`;
+    let reloadDebounceTimer: ReturnType<typeof setTimeout> | null = null;
     const handleMessageChange = (payload: { eventType: string; new: unknown }) => {
       if (payload.eventType === "INSERT") {
         const incoming = payload.new as Row;
@@ -1575,9 +1632,14 @@ export default function MessagesScreen() {
         return;
       }
 
-      void load({ showLoading: false });
-      const selectedParticipant = selectedHistoryParticipantRef.current;
-      if (selectedParticipant) void loadSelectedHistory(selectedParticipant);
+      // UPDATE/DELETE events can arrive in bursts (read marks, edits): coalesce into one reload.
+      if (reloadDebounceTimer) return;
+      reloadDebounceTimer = setTimeout(() => {
+        reloadDebounceTimer = null;
+        void load({ showLoading: false });
+        const selectedParticipant = selectedHistoryParticipantRef.current;
+        if (selectedParticipant) void loadSelectedHistory(selectedParticipant);
+      }, 1_500);
     };
 
     // Chunked channels with a hard cap: one filter per booking id, but never
@@ -1602,6 +1664,7 @@ export default function MessagesScreen() {
       return channel;
     });
     return () => {
+      if (reloadDebounceTimer) clearTimeout(reloadDebounceTimer);
       for (const channel of channels) void client.removeChannel(channel);
     };
   }, [user?.id, bookings.map((booking) => String(booking.id)).join(","), load, loadSelectedHistory]);
