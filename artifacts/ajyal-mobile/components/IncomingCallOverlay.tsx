@@ -17,6 +17,12 @@ const PILL_BG = '#F1F5FB';
 const ROLE_TEXT = '#173E8C';
 const CARD_BG = '#ECF8F3';
 
+function formatCallDuration(totalSeconds: number): string {
+  const mm = Math.floor(totalSeconds / 60);
+  const ss = totalSeconds % 60;
+  return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
+
 type PillButtonProps = {
   testID: string;
   label: string;
@@ -81,6 +87,26 @@ export function IncomingCallOverlay() {
   const insets = useSafeAreaInsets();
   const { call, acceptCall, declineCall, endCall, clearCall, muted, toggleMute, speakerEnabled, toggleSpeaker, callConnectionState, callError } = useInternalCall();
   const pathname = usePathname();
+
+  // Call-duration timer: starts when the media connects and keeps ticking while
+  // the call stays active (surviving brief connection flaps on either device).
+  const startAtRef = React.useRef<number | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = React.useState(0);
+  const isActiveCall = call?.status === 'active';
+  const connectedNow = Boolean(isActiveCall && callConnectionState === 'connected');
+  React.useEffect(() => {
+    if (!isActiveCall) { startAtRef.current = null; setElapsedSeconds(0); return undefined; }
+    if (startAtRef.current == null) {
+      if (!connectedNow) return undefined;
+      startAtRef.current = Date.now();
+    }
+    const startedAt = startAtRef.current;
+    const tick = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [isActiveCall, connectedNow, call?.id]);
+
   if (!call || (call.status === 'active' && pathname.endsWith('/live-session'))) return null;
 
   // The caller's device also holds a 'ringing' call; only the callee gets accept/reject.
@@ -143,6 +169,9 @@ export function IncomingCallOverlay() {
             <Text style={styles.title} testID="call-status">{titleText}</Text>
             {subtitleText ? <Text style={styles.subtitle}>{subtitleText}</Text> : null}
             <Text style={styles.name} numberOfLines={2} testID="call-name">{displayName}</Text>
+            {isActive && callConnectionState === 'connected' ? (
+              <Text style={styles.timer} testID="call-duration-timer">{formatCallDuration(elapsedSeconds)}</Text>
+            ) : null}
             {roleText ? (
               <View style={styles.rolePill}>
                 <Text style={styles.rolePillText}>{roleText}</Text>
@@ -214,6 +243,7 @@ const styles = StyleSheet.create({
   title: { marginTop: 24, color: INK, fontSize: 30, lineHeight: 38, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl' },
   subtitle: { marginTop: 6, color: MUTED, fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center', writingDirection: 'rtl' },
   name: { marginTop: 34, color: INK, fontSize: 26, lineHeight: 34, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl', maxWidth: 320 },
+  timer: { marginTop: 6, color: MUTED, fontSize: 18, lineHeight: 24, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'ltr' },
   rolePill: { marginTop: 10, backgroundColor: PILL_BG, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 4 },
   rolePillText: { color: ROLE_TEXT, fontSize: 14, fontFamily: 'Inter_700Bold', writingDirection: 'rtl' },
   error: { marginTop: 16, color: RED, fontSize: 13, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl' },
