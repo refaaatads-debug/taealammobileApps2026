@@ -143,7 +143,9 @@ export function usePrivateFileUrl(value: string, bucket: string) {
     };
   }, [baseKey, attempt, owner, value, bucket, gate]);
 
-  const visible = result.baseKey === baseKey && Boolean(owner)
+  // owner only gates signing, never display: while the auth user is unresolved
+  // the effect already recorded an error, and showing it beats an endless spinner.
+  const visible = result.baseKey === baseKey
     && (result.status !== "ready" || Date.now() < validUntil(result));
   return {
     status: visible ? result.status : ("loading" as const),
