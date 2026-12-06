@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -154,6 +155,8 @@ export function SessionCollaboration({
     }
   }, [dataChannelState, sendDataMessage]);
 
+  const chatScrollRef = useRef<ScrollView>(null);
+
   const sendMessage = async () => {
     const content = draft.trim();
     const senderId = user?.id ?? userId;
@@ -199,6 +202,14 @@ export function SessionCollaboration({
       </View>
       )}
       <View style={styles.chatPanel}>
+        <ScrollView
+          ref={chatScrollRef}
+          style={styles.chatScroll}
+          contentContainerStyle={styles.chatScrollContent}
+          onContentSizeChange={() => chatScrollRef.current?.scrollToEnd({ animated: false })}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+        >
         {loading ? <ActivityIndicator color={colors.teal} /> : loadError ? (
           <View style={styles.errorState}>
             <Icon name="alert-circle" size={18} color={colors.destructive} />
@@ -213,6 +224,7 @@ export function SessionCollaboration({
             <Text style={[styles.messageDate, { color: colors.mutedForeground }]}>{messageDate(message.created_at)}</Text>
           </View>
         )) : <Text style={[styles.emptyText, { color: colors.mutedForeground }, variant === 'b' && styles.emptyTextB]}>لا توجد رسائل داخل هذه الجلسة بعد.</Text>}
+        </ScrollView>
         {sendError ? (
           <Text accessibilityLiveRegion="polite" style={[styles.sendError, { color: colors.destructive }]}>
             {sendError}
@@ -235,6 +247,8 @@ const styles = StyleSheet.create({
   chatHeaderText: { fontSize: 12, fontFamily: 'Inter_700Bold', writingDirection: 'rtl' },
   chatStatus: { flex: 1, textAlign: 'left', fontSize: 9, fontFamily: 'Inter_400Regular', writingDirection: 'rtl' },
   chatPanel: { gap: 8 },
+  chatScroll: { maxHeight: 260, flexGrow: 0 },
+  chatScrollContent: { gap: 8, flexGrow: 1, justifyContent: 'flex-end' },
   message: { maxWidth: '86%', borderRadius: 12, paddingHorizontal: 11, paddingVertical: 8 },
   messageText: { textAlign: 'right', writingDirection: 'rtl', fontSize: 12, lineHeight: 18, fontFamily: 'Inter_400Regular' },
   messageDate: { textAlign: 'right', fontSize: 9, marginTop: 3, fontFamily: 'Inter_400Regular' },
