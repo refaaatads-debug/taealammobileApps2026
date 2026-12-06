@@ -12,6 +12,30 @@ export function bookingMessageRealtimeFilters(bookingIds: string[]): string[] {
     .map((bookingId) => `booking_id=eq.${bookingId}`);
 }
 
+export const REALTIME_BOOKING_IDS_PER_CHANNEL = 100;
+export const REALTIME_MAX_BOOKING_CHANNELS = 5;
+
+/**
+ * One postgres_changes filter per booking does not scale: an account with
+ * thousands of bookings would join a channel with thousands of filters.
+ * Group the ids into a few channels with a hard cap instead. Callers pass
+ * bookings newest-first, so live delivery covers the most recent
+ * REALTIME_BOOKING_IDS_PER_CHANNEL * REALTIME_MAX_BOOKING_CHANNELS bookings;
+ * older threads still update through polling and reloads.
+ */
+export function bookingMessageRealtimeFilterGroups(bookingIds: string[]): string[][] {
+  const unique = [...new Set(bookingIds.map(String).map((id) => id.trim()).filter(Boolean))];
+  const groups: string[][] = [];
+  for (
+    let index = 0;
+    index < unique.length && groups.length < REALTIME_MAX_BOOKING_CHANNELS;
+    index += REALTIME_BOOKING_IDS_PER_CHANNEL
+  ) {
+    groups.push(unique.slice(index, index + REALTIME_BOOKING_IDS_PER_CHANNEL));
+  }
+  return groups;
+}
+
 export function mergeChatMessageRows<Row extends ChatHistoryRow>(
   current: readonly Row[],
   incoming: readonly Row[],

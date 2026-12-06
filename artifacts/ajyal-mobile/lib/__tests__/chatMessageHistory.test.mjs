@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  bookingMessageRealtimeFilterGroups,
   bookingMessageRealtimeFilters,
   CHAT_HISTORY_BOOKING_BATCH_SIZE,
   loadParticipantChatHistory,
@@ -79,4 +80,15 @@ test("treats an empty successful history response as a valid empty conversation"
 
   assert.deepEqual(history, []);
   assert.equal(requests, 1);
+});
+test("realtime filter groups are chunked and capped for large accounts", () => {
+  const many = Array.from({ length: 650 }, (_, index) => `booking-${index}`);
+  const groups = bookingMessageRealtimeFilterGroups(many);
+  assert.deepEqual(groups.map((group) => group.length), [100, 100, 100, 100, 100]);
+  assert.equal(groups.flat().length, 500);
+
+  const small = bookingMessageRealtimeFilterGroups(Array.from({ length: 105 }, (_, index) => `booking-${index}`));
+  assert.deepEqual(small.map((group) => group.length), [100, 5]);
+
+  assert.deepEqual(bookingMessageRealtimeFilterGroups([]), []);
 });

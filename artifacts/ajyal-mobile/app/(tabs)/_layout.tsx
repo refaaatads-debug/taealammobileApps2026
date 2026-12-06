@@ -11,7 +11,7 @@ import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { getReadChatMessageIds, subscribeToChatReadState } from '@/lib/localChatReadState';
-import { bookingMessageRealtimeFilters } from '@/lib/chatMessageHistory';
+import { bookingMessageRealtimeFilterGroups } from '@/lib/chatMessageHistory';
 
 const UNREAD_BOOKING_ID_BATCH_SIZE = 30;
 
@@ -234,15 +234,18 @@ function useUnreadMessageCount() {
   useEffect(() => {
     const client = supabase;
     if (!client || !userId) return undefined;
-    const channel = client
-      .channel(`mobile-unread-messages-${userId}-${Date.now()}`);
-    for (const filter of bookingMessageRealtimeFilters(bookingIds)) {
-      channel.on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'chat_messages',
-        filter,
-      }, (payload) => {
+    const channelName = `mobile-unread-messages-${userId}-${Date.now()}`;
+    // Chunked channels with a hard cap (see bookingMessageRealtimeFilterGroups):
+    // one filter per booking id would not scale to thousands of bookings.
+    const chatChannels = bookingMessageRealtimeFilterGroups(bookingIds).map((bookingIdGroup, groupIndex) => {
+      const chatChannel = client.channel(`${channelName}-chat-${groupIndex}`);
+      for (const bookingId of bookingIdGroup) {
+        chatChannel.on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: `booking_id=eq.${bookingId}`,
+        }, (payload) => {
         if (payload.eventType !== 'INSERT') {
           void load();
           return;
@@ -260,9 +263,13 @@ function useUnreadMessageCount() {
             return next;
           });
         });
-      });
-    }
-    channel
+        });
+      }
+      chatChannel.subscribe();
+      return chatChannel;
+    });
+    const bookingsChannel = client
+      .channel(`${channelName}-bookings`)
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
@@ -277,7 +284,8 @@ function useUnreadMessageCount() {
       }, () => void load())
       .subscribe();
     return () => {
-      void client.removeChannel(channel);
+      for (const chatChannel of chatChannels) void client.removeChannel(chatChannel);
+      void client.removeChannel(bookingsChannel);
     };
   }, [bookingIdsKey, load, queryClient, userId]);
 

@@ -50,7 +50,7 @@ import { useInternalCall } from "@/contexts/InternalCallContext";
 import { getReadChatMessageIds, markChatMessagesRead, subscribeToChatReadState } from "@/lib/localChatReadState";
 import { aggregateStudentBalance } from "@/lib/studentBalance";
 import {
-  bookingMessageRealtimeFilters,
+  bookingMessageRealtimeFilterGroups,
   loadParticipantChatHistory,
   mergeChatMessageRows,
 } from "@/lib/chatMessageHistory";
@@ -1553,7 +1553,7 @@ export default function MessagesScreen() {
     if (!client || !user || !bookings.length) return;
     const bookingIds = new Set(bookings.map((booking) => String(booking.id)));
     const bookingIdList = [...bookingIds];
-    const channel = client.channel(`mobile-chat-${user.id}-${Date.now()}`);
+    const channelName = `mobile-chat-${user.id}-${Date.now()}`;
     const handleMessageChange = (payload: { eventType: string; new: unknown }) => {
       if (payload.eventType === "INSERT") {
         const incoming = payload.new as Row;
@@ -1580,21 +1580,29 @@ export default function MessagesScreen() {
       if (selectedParticipant) void loadSelectedHistory(selectedParticipant);
     };
 
-    for (const filter of bookingMessageRealtimeFilters(bookingIdList)) {
-      channel.on("postgres_changes", {
-        event: "*",
-        schema: "public",
-        table: "chat_messages",
-        filter,
-      }, handleMessageChange);
-    }
-    channel.subscribe((status) => {
-      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-        console.warn(`[messages] Realtime unavailable: ${status}`);
+    // Chunked channels with a hard cap: one filter per booking id, but never
+    // more than REALTIME_MAX_BOOKING_CHANNELS channels (see
+    // bookingMessageRealtimeFilterGroups). bookingIdList is newest-first, so
+    // the live threads are the recent ones; older threads refresh via polling.
+    const channels = bookingMessageRealtimeFilterGroups(bookingIdList).map((bookingIdGroup, groupIndex) => {
+      const channel = client.channel(`${channelName}-${groupIndex}`);
+      for (const bookingId of bookingIdGroup) {
+        channel.on("postgres_changes", {
+          event: "*",
+          schema: "public",
+          table: "chat_messages",
+          filter: `booking_id=eq.${bookingId}`,
+        }, handleMessageChange);
       }
+      channel.subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.warn(`[messages] Realtime unavailable: ${status}`);
+        }
+      });
+      return channel;
     });
     return () => {
-      void client.removeChannel(channel);
+      for (const channel of channels) void client.removeChannel(channel);
     };
   }, [user?.id, bookings.map((booking) => String(booking.id)).join(","), load, loadSelectedHistory]);
 
