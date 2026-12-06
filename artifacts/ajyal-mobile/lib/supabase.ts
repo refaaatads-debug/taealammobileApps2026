@@ -4,6 +4,15 @@ import { Platform } from "react-native";
 import { createClient } from "@supabase/supabase-js";
 import { isProfileUiTestMode } from "./profileTestPolicy";
 import { createChunkedSecureStorage } from "./chunkedSecureStorage";
+import { noteNetworkSuccess } from "./networkStatus";
+
+// Any successful API response proves the network works; clear the offline
+// banner immediately instead of waiting for the next health probe.
+const fetchMarkingOnline: typeof fetch = async (input, init) => {
+  const response = await fetch(input, init);
+  noteNetworkSuccess();
+  return response;
+};
 
 export const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "https://ajyalalmaerifa.com";
 export const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -30,6 +39,9 @@ export const supabase = !profileUiTestMode && supabasePublishableKey
       realtime: {
         heartbeatIntervalMs: 15_000,
         timeout: 20_000,
+      },
+      global: {
+        fetch: fetchMarkingOnline,
       },
     })
   : null;

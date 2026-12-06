@@ -42,9 +42,9 @@ function schedule(delay: number) {
     if (AppState.currentState !== 'active') return schedule(30_000);
     const ok = await probe();
     failures = ok ? 0 : failures + 1;
-    // two failed probes in a row before declaring offline (avoids flicker)
+    // three failed probes in a row before declaring offline (avoids flicker)
     if (ok) setOnline(true);
-    else if (failures >= 2) setOnline(false);
+    else if (failures >= 3) setOnline(false);
     schedule(ok ? 30_000 : 5_000);
   }, delay);
 }
@@ -61,6 +61,13 @@ export function startNetworkMonitor(): void {
 /** Call when a request fails with a network error to re-check sooner. */
 export function noteNetworkFailure(): void {
   if (started) schedule(300);
+}
+
+/** Call when any app request succeeds: the network clearly works, so clear a
+ * spurious offline state immediately instead of waiting for the next probe. */
+export function noteNetworkSuccess(): void {
+  failures = 0;
+  setOnline(true);
 }
 
 export function useIsOnline(): boolean {
