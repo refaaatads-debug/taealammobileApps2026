@@ -104,6 +104,16 @@ export function usePrivateFileUrl(value: string, bucket: string) {
       return () => { gate.invalidate(); };
     }
 
+    // Hard bound: signing retries with per-step deadlines can still take ~90s on a
+    // dead network, which reads as "stuck loading". Guarantee a terminal state.
+    const watchdog = setTimeout(() => {
+      if (!gate.isCurrent(request)) return;
+      const current = resultRef.current;
+      if (current.baseKey === baseKey && current.status === "loading") {
+        setResult({ baseKey, url: null, status: "error", signedAt: 0 });
+      }
+    }, 30_000);
+
     const sign = (retriesLeft: number) => {
       const requestedAt = Date.now();
       signPrivateFile(supabase, value, bucket, supabaseUrl).then((url) => {
@@ -127,6 +137,7 @@ export function usePrivateFileUrl(value: string, bucket: string) {
 
     return () => {
       gate.invalidate();
+      clearTimeout(watchdog);
       if (timer) clearTimeout(timer);
       if (retryTimer) clearTimeout(retryTimer);
     };
