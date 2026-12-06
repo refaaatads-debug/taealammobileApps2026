@@ -204,7 +204,7 @@ export default function TeacherRequestsScreen() {
   const requestCount = incomingRequestRows.length;
 
   return (
-    <Screen scroll={false}>
+    <Screen>
       <Header title={t('الطلبات', 'Requests')} onBack={() => router.back()} />
       {roleResolved && role !== 'teacher' ? (
         <EmptyState icon="alert-circle" title={t('هذه الصفحة للمعلمين', 'Teachers only')} body={t('صفحة الطلبات مخصصة لحسابات المعلمين.', 'The requests page is for teacher accounts.')} />
@@ -313,7 +313,7 @@ export default function TeacherRequestsScreen() {
 }
 
 const styles = StyleSheet.create({
-  body: { flex: 1, paddingHorizontal: 18, paddingTop: 8 },
+  body: { paddingTop: 8 },
   titleBlock: { paddingTop: 8, paddingBottom: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   bellButton: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
