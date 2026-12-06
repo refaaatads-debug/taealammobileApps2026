@@ -23,6 +23,7 @@ import { withTimeout } from "@/lib/asyncTimeout";
 import { PRIVATE_FILE_REFRESH_MS } from "@/lib/privateFiles";
 import { useAppPreferences } from "@/contexts/AppPreferencesContext";
 import ProfileInPersonSection from "@/components/ProfileInPersonSection";
+import BuildStamp from "@/components/BuildStamp";
 import {
   deleteTeacherCertificate,
   getCertificateOpenUrl,
@@ -729,6 +730,7 @@ export default function ProfileScreen({ testHarness }: { testHarness?: ProfileTe
             </FormCard>
           </ProfileSection>
           <Pressable testID="save-profile" disabled={saving || !dataLoaded} onPress={() => void save()} style={[styles.action, { backgroundColor: saving || !dataLoaded ? colors.muted : colors.primary }]}>{saving ? <ActivityIndicator color={colors.primaryForeground} /> : <><Icon name="save" size={16} color={colors.primaryForeground} /><Text style={[styles.actionText, { color: colors.primaryForeground }]}>{t("حفظ التغييرات", "Save changes")}</Text></>}</Pressable>
+          <BuildStamp color={colors.mutedForeground} />
           {profileSaveError ? <InlineRetryNotice testID="profile-save-error" retryTestID="retry-profile-save" message={profileSaveError} retryLabel={t("إعادة محاولة الحفظ", "Retry save")} direction={direction} disabled={saving} onRetry={() => void save()} /> : null}
           {profileRefreshError ? <InlineRetryNotice testID="profile-refresh-error" retryTestID="retry-profile-refresh" message={profileRefreshError} retryLabel={t("إعادة تحديث الحساب", "Retry refresh")} direction={direction} disabled={refreshingProfile} onRetry={() => void retryProfileRefresh()} /> : null}
 
