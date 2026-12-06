@@ -9,7 +9,14 @@ import { noteNetworkSuccess } from "./networkStatus";
 // Any successful API response proves the network works; clear the offline
 // banner immediately instead of waiting for the next health probe.
 const fetchMarkingOnline: typeof fetch = async (input, init) => {
-  const response = await fetch(input, init);
+  // Force a fresh connection per request. After a network switch the keep-alive
+  // pool can hold half-open sockets that hang forever while the realtime
+  // websocket (a fresh connection) works fine - REST inserts then time out and
+  // messages never reach the server. Same trick as the health probes.
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-cache");
+  headers.set("Connection", "close");
+  const response = await fetch(input, { ...init, headers });
   noteNetworkSuccess();
   return response;
 };

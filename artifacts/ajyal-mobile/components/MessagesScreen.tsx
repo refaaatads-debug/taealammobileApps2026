@@ -38,6 +38,7 @@ import { useChatReceipts } from "@/lib/chatReceipts";
 import { usePeerOnline } from "@/lib/presence";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/lib/auth";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase, supabaseUrl } from "@/lib/supabase";
 import { signPrivateFile } from "@/lib/privateFiles";
 import { usePrivateFileUrl } from "@/lib/usePrivateFileUrl";
@@ -1063,6 +1064,45 @@ function ConversationView({
     setPendingSends((current) => [...current, { key, kind: payload.kind, content: payload.content, asset: payload.asset, status: "sending", createdAt: new Date().toISOString() }]);
     void runPendingSend(key, payload);
   };
+
+  // Persist the queue per conversation so queued/failed messages survive an
+  // app restart; resume anything that was still in flight on the next open.
+  const pendingSendsStorageKey = bookingId ? `chatPendingSends:${bookingId}` : null;
+  const pendingSendsHydratedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingSendsStorageKey) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(pendingSendsStorageKey);
+        if (cancelled) return;
+        const stored: PendingSend[] = raw ? JSON.parse(raw) as PendingSend[] : [];
+        if (!Array.isArray(stored)) return;
+        pendingSendsHydratedRef.current = pendingSendsStorageKey;
+        if (stored.length === 0) return;
+        setPendingSends((current) => {
+          const known = new Set(current.map((item) => item.key));
+          const restored = stored.filter((item) => item && typeof item.key === "string" && !known.has(item.key));
+          return restored.length ? [...current, ...restored] : current;
+        });
+        // Resume sends that were interrupted mid-flight. Failed ones stay failed
+        // so the user can retry or delete them manually.
+        for (const item of stored) {
+          if (item.status === "sending") {
+            void runPendingSend(item.key, { content: item.content, kind: item.kind, asset: item.asset });
+          }
+        }
+      } catch {
+        pendingSendsHydratedRef.current = pendingSendsStorageKey;
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSendsStorageKey]);
+  useEffect(() => {
+    if (!pendingSendsStorageKey || pendingSendsHydratedRef.current !== pendingSendsStorageKey) return;
+    void AsyncStorage.setItem(pendingSendsStorageKey, JSON.stringify(pendingSends)).catch(() => undefined);
+  }, [pendingSends, pendingSendsStorageKey]);
 
   const send = async () => {
     if (!draft.trim() || !bookingId) return;
