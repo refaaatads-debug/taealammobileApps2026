@@ -491,6 +491,8 @@ export default function HomeScreen() {
       students: '/students',
       wallet: '/wallet',
       'teacher-materials': '/teacher-materials',
+      requests: '/requests',
+      community: '/community',
     };
     router.push((routes[id] ?? '/more') as never);
   };
@@ -500,7 +502,7 @@ export default function HomeScreen() {
       <Header avatarText={profile?.displayName?.slice(0, 1)} eyebrow={`${t('مرحباً، ', 'Hello, ')}${profile?.displayName ?? ''}`} title={role === 'student' ? t('مساحتك للتعلّم', 'Your learning space') : t('لوحة المعلّم', 'Teacher dashboard')} unread={unread > 0} onBell={() => router.push('/notifications')} onAvatar={() => router.push('/profile')} />
       <WelcomeBanner role={role} onAction={() => router.push('/bookings')} />
       {isTeacher && openRequestCount > 0 ? (
-        <Pressable testID="new-lesson-requests" onPress={() => router.push('/bookings')} style={({ pressed }) => [styles.requestNotice, { backgroundColor: colors.goldSoft, borderColor: colors.border }, pressed && styles.pressed]}>
+        <Pressable testID="new-lesson-requests" onPress={() => router.push('/requests')} style={({ pressed }) => [styles.requestNotice, { backgroundColor: colors.goldSoft, borderColor: colors.border }, pressed && styles.pressed]}>
           <View style={[styles.requestBadge, { backgroundColor: colors.accent }]}><Text style={[styles.requestBadgeText, { color: colors.primary }]}>{openRequestCount}</Text></View>
           <View style={[styles.requestCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
             <Text style={[styles.requestTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('طلبات الحصص الجديدة', 'New lesson requests')}</Text>

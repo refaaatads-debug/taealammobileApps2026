@@ -33,12 +33,10 @@ const studentItems: MenuItem[] = [
 ];
 
 const teacherItems: MenuItem[] = [
-  { icon: 'message-circle', title: 'المجتمع المهنى', body: 'شارك الخبرات والأسئلة مع زملائك المعلمين', route: '/community', tone: 'teal' },
-  { icon: 'inbox', title: 'الطلبات', body: 'راجع طلبات الطلاب الجديدة واقبلها أو ارفضها', route: '/requests', tone: 'gold' },
-  { icon: 'users', title: 'الطلاب', body: 'تابع طلابك وابدأ محادثة أو مكالمة', route: '/students', tone: 'teal' },
+  { icon: 'calendar', title: 'الجلسات والحجوزات', body: 'نظرة على مواعيدك القادمة', route: '/bookings', tone: 'navy' },
   { icon: 'clipboard', title: 'الواجبات والمراجعة', body: 'راجع تسليمات الطلاب واعتمد النتائج', route: '/assignments', tone: 'gold' },
   { icon: 'book-open', title: 'جهّز المادة العلمية', body: 'روابط الكتب والمصادر لتجهيز الدروس', route: '/teacher-learning-materials', tone: 'teal' },
-  { icon: 'book-open', title: 'المواد التعليمية', body: 'راجع تسجيلات الجلسات المرتبطة بطلابك', route: '/teacher-materials', tone: 'navy' },
+  { icon: 'credit-card', title: 'المحفظة والأرباح', body: 'رصيدك وطلبات السحب', route: '/wallet', tone: 'gold' },
   { icon: 'dollar-sign', title: 'سحب الأرباح', body: 'الرصيد المتاح وطلبات السحب السابقة', route: '/teacher-withdrawals', tone: 'teal' },
   { icon: 'phone', title: 'محفظة الاتصال', body: 'رصيد المحفظة وسجل المكالمات الهاتفية', route: '/call-wallet', tone: 'navy' },
 ];
@@ -72,6 +70,10 @@ const menuTranslations: Record<string, string> = {
   'سحب الأرباح': 'Withdraw earnings',
   'الرصيد المتاح وطلبات السحب السابقة': 'Available balance and past withdrawal requests',
   'محفظة الاتصال': 'Call wallet',
+  'الجلسات والحجوزات': 'Sessions & bookings',
+  'نظرة على مواعيدك القادمة': 'A look at your upcoming appointments',
+  'المحفظة والأرباح': 'Wallet & earnings',
+  'رصيدك وطلبات السحب': 'Your balance and withdrawal requests',
   'رصيد المحفظة وسجل المكالمات الهاتفية': 'Your wallet balance and phone call history',
   'الطلبات': 'Requests',
   'راجع طلبات الطلاب الجديدة واقبلها أو ارفضها': 'Review new student requests and accept or decline them',
