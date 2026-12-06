@@ -7,6 +7,7 @@ import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { clearPersistedQueryCache, queryClient, setPersistUser, startQueryPersistence, wireFocusManager } from '@/lib/queryClient';
+import { clearChatListSnapshot } from '@/lib/chatListCache';
 import { startRealtimeKeeper } from '@/lib/realtimeKeeper';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useOwnPresence } from '@/lib/presence';
@@ -180,7 +181,10 @@ function RootLayoutNav() {
   useOwnPresence(user?.id ?? null);
   useEffect(() => {
     setPersistUser(user?.id ?? null);
-    if (!authLoading && !user) void clearPersistedQueryCache();
+    if (!authLoading && !user) {
+      void clearPersistedQueryCache();
+      clearChatListSnapshot();
+    }
   }, [authLoading, user]);
 
   const bootstrapLoading = authLoading || (isAuthenticated && profileLoading);

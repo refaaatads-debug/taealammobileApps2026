@@ -57,6 +57,7 @@ import {
 import { setActiveChatBookingIds } from "@/lib/activeChatNotifications";
 import { withTimeout } from "@/lib/asyncTimeout";
 import { getCachedThreadMessages, hasCachedThread, mergeIntoCachedThread } from "@/lib/chatThreadCache";
+import { readChatListSnapshot, peekChatListSnapshot, writeChatListSnapshot } from "@/lib/chatListCache";
 import { setTabBarHidden } from "@/lib/tabBarVisibility";
 
 type Row = Record<string, any>;
@@ -67,6 +68,8 @@ type Participant = {
   id: string;
   participantId: string;
   name: string;
+  /** True while the profile lookup is still pending: the row shows a skeleton instead of the placeholder name. */
+  namePending?: boolean;
   roleLabel: string;
   avatar: string;
   avatarUrl?: string | null;
@@ -613,7 +616,11 @@ function ParticipantRow({ item, onPress }: { item: Participant; onPress: () => v
         <ParticipantAvatar uri={item.avatarUrl} initialsText={item.avatar} color={WA.navy} radius={23} />
       </View>
       <View style={[styles.participantCopy, { alignItems: isRTL ? "flex-end" : "flex-start" }]}>
-        <Text style={[styles.waListName, { writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>{item.name}</Text>
+        {item.namePending ? (
+          <View style={styles.waListNameSkeleton} />
+        ) : (
+          <Text style={[styles.waListName, { writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>{item.name}</Text>
+        )}
         <Text style={[styles.waListPreview, { color: hasUnread ? WA.fg : WA.muted, fontFamily: hasUnread ? "Inter_700Bold" : "Inter_400Regular", writingDirection: direction, textAlign: isRTL ? "right" : "left" }]} numberOfLines={1}>{t(preview, { "رسالة صوتية": "Voice message", "صورة": "Image", "ملف PDF": "PDF file", "ملف مرفق": "Attachment", "ابدأ محادثة جديدة": "Start a new conversation", "مرفق": "Attachment" }[preview] ?? preview)}</Text>
       </View>
       <View style={styles.waListMeta}>
@@ -1407,6 +1414,7 @@ export default function MessagesScreen() {
   const threadHistoryRef = useRef(threadHistory);
   threadHistoryRef.current = threadHistory;
   const [profiles, setProfiles] = useState<Row[]>([]);
+  const [profilesReady, setProfilesReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -1510,6 +1518,8 @@ export default function MessagesScreen() {
       setBookings(bookingRows);
       if (showLoading) setLoading(false);
 
+      let fetchedProfiles: Row[] | null = null;
+      let fetchedMessages: Row[] | null = null;
       const ids = bookingRows.map((row) => String(row.id));
       const participantIds = [
         ...new Set(
@@ -1528,9 +1538,14 @@ export default function MessagesScreen() {
         if (requestId !== loadRequestRef.current) return;
         const profileError = results.find((result) => result.error)?.error;
         if (profileError) console.warn("[messages] profile lookup failed:", profileError.message);
-        else setProfiles(results.flatMap((result) => result.data ?? []) as Row[]);
+        else {
+          fetchedProfiles = results.flatMap((result) => result.data ?? []) as Row[];
+          setProfiles(fetchedProfiles);
+        }
+        setProfilesReady(true);
       }).catch((profileFailure) => {
         console.warn("[messages] profile lookup failed:", profileFailure);
+        if (requestId === loadRequestRef.current) setProfilesReady(true);
       });
       const messagesTask = Promise.all(
         batches(ids).map((bookingIdBatch) =>
@@ -1548,6 +1563,7 @@ export default function MessagesScreen() {
         else {
           const rows = results.flatMap((result) => result.data ?? []) as Row[];
           rows.sort((a, b) => new Date(String(a.created_at)).getTime() - new Date(String(b.created_at)).getTime());
+          fetchedMessages = rows;
           setMessages(rows);
         }
       }).catch((messageFailure) => {
@@ -1562,6 +1578,16 @@ export default function MessagesScreen() {
       ).catch((taskTimeout) => {
         console.warn("[messages] background load did not finish:", taskTimeout instanceof Error ? taskTimeout.message : taskTimeout);
       });
+      // Persist the list so the next open renders real names instantly.
+      // Fields whose fetch failed keep their last good snapshot values.
+      if (requestId === loadRequestRef.current) {
+        const previous = peekChatListSnapshot(user.id);
+        writeChatListSnapshot(user.id, {
+          bookings: bookingRows,
+          profiles: fetchedProfiles ?? previous?.profiles ?? [],
+          messages: fetchedMessages ?? previous?.messages ?? [],
+        });
+      }
     } catch (loadError) {
       if (requestId !== loadRequestRef.current) return;
       console.warn(
@@ -1589,11 +1615,27 @@ export default function MessagesScreen() {
   }, [loadNow]);
 
   useEffect(() => {
-    void load();
+    let cancelled = false;
+    void (async () => {
+      let seeded = false;
+      if (user?.id) {
+        const snapshot = await readChatListSnapshot(user.id);
+        if (!cancelled && snapshot && snapshot.bookings.length) {
+          setBookings(snapshot.bookings);
+          setProfiles(snapshot.profiles);
+          setProfilesReady(true);
+          setMessages(snapshot.messages);
+          setLoading(false);
+          seeded = true;
+        }
+      }
+      if (!cancelled) void load({ showLoading: !seeded });
+    })();
     return () => {
+      cancelled = true;
       loadRequestRef.current += 1;
     };
-  }, [load]);
+  }, [load, user?.id]);
 
   useEffect(() => {
     if (!user?.id) {
@@ -1706,7 +1748,9 @@ export default function MessagesScreen() {
     for (const booking of bookings) {
       const participantId = String(booking.student_id) === user.id ? String(booking.teacher_id) : String(booking.student_id);
       const profile = profilesByUserId.get(participantId);
-      const name = text(profile, "full_name", "display_name", "name") || t("مستخدم أجيال المعرفة", "Ajyal Knowledge user");
+      const resolvedName = text(profile, "full_name", "display_name", "name");
+      const name = resolvedName || t("مستخدم أجيال المعرفة", "Ajyal Knowledge user");
+      const namePending = !resolvedName && !profilesReady;
       const bookingId = String(booking.id);
       const existing = byId.get(participantId);
       if (existing) {
@@ -1725,6 +1769,7 @@ export default function MessagesScreen() {
           id: participantId,
           participantId,
           name,
+          namePending,
           roleLabel: String(booking.student_id) === user.id ? "معلم" : "طالب",
           avatar: initials(name),
           avatarUrl: text(profile, "avatar_url") || null,
@@ -1748,7 +1793,7 @@ export default function MessagesScreen() {
       if (isUnreadMessage(message, user.id, readMessageIds)) item.unreadCount += 1;
     }
     return [...byId.values()].sort((a, b) => new Date(b.latestMessage?.created_at || 0).getTime() - new Date(a.latestMessage?.created_at || 0).getTime());
-  }, [bookings, messages, profiles, readMessageIds, user]);
+  }, [bookings, messages, profiles, profilesReady, readMessageIds, user]);
 
   const selected = participants.find((item) => item.id === selectedId) || null;
   const selectedHistoryKey = selected ? participantHistoryKey(selected) : null;
@@ -2169,6 +2214,7 @@ const styles = StyleSheet.create({
   waListRow: { alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: "#FFFFFF", borderBottomWidth: 1, borderBottomColor: "#EEF1F5" },
   waListAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#EDF3FB", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   waListName: { alignSelf: "stretch", fontSize: 13.5, fontFamily: "Inter_700Bold", color: "#152238" },
+  waListNameSkeleton: { height: 13, width: 110, borderRadius: 7, backgroundColor: "#E5EAF1" },
   waListPreview: { alignSelf: "stretch", fontSize: 11.5, marginTop: 2 },
   waListMeta: { alignItems: "center", gap: 4 },
   waListTime: { fontSize: 9.5, fontFamily: "Inter_400Regular" },
