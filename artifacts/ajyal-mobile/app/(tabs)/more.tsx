@@ -232,7 +232,7 @@ function ToolRow({ item, last, onPress, balanceSummary }: { item: MenuItem; last
         <View style={[styles.toolAccent, isRTL ? { right: 0 } : { left: 0 }, { backgroundColor: tone }]} />
         <View style={[styles.toolIcon, { backgroundColor: colors.card, borderColor: background }]}><Icon name={item.icon} size={17} color={tone} /></View>
         <View style={[styles.toolCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
-          <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', gap: 6, width: '100%', justifyContent: isRTL ? 'flex-end' : 'flex-start' }}>
+          <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', gap: 6, width: '100%', justifyContent: 'flex-start' }}>
             <Text numberOfLines={1} style={[styles.toolTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left', width: undefined, flexShrink: 1 }]}>{t(item.title, menuTranslations[item.title] ?? item.title)}</Text>
             {item.balance ? (
               <View style={[styles.balanceBadge, { backgroundColor: colors.tealSoft }]}>
