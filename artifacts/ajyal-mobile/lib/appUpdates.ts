@@ -2,6 +2,34 @@ import { Alert, Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 
+const BACKGROUND_FETCH_THROTTLE_MS = 10 * 60 * 1000;
+let lastBackgroundFetchAt = 0;
+let backgroundFetchInFlight = false;
+
+// Soft OTA fetch: downloads the newest update for this runtime without
+// reloading. The native expo-updates checkOnLaunch only runs on a cold
+// start, and a failed silent launch check leaves the device on the old
+// embedded bundle indefinitely. Fetching in the background lets a warm
+// app pick updates up; the next natural relaunch applies them.
+export async function fetchUpdateInBackground(): Promise<void> {
+  if (__DEV__ || Platform.OS === 'web' || !Updates.isEnabled) return;
+  if (backgroundFetchInFlight) return;
+  const now = Date.now();
+  if (now - lastBackgroundFetchAt < BACKGROUND_FETCH_THROTTLE_MS) return;
+  lastBackgroundFetchAt = now;
+  backgroundFetchInFlight = true;
+  try {
+    const update = await Updates.checkForUpdateAsync();
+    if (update.isAvailable) {
+      await Updates.fetchUpdateAsync();
+    }
+  } catch {
+    // Best-effort: a failed background fetch must never interrupt the user.
+  } finally {
+    backgroundFetchInFlight = false;
+  }
+}
+
 export async function enforceAvailableUpdate(): Promise<void> {
   const policy = Constants.expoConfig?.extra?.updatePolicy;
   if (__DEV__ || Platform.OS === 'web' || !Updates.isEnabled || !policy?.mandatory) return;

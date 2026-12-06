@@ -56,6 +56,8 @@ import {
 } from "@/lib/chatMessageHistory";
 import { setActiveChatBookingIds } from "@/lib/activeChatNotifications";
 import { withTimeout } from "@/lib/asyncTimeout";
+import { getCachedThreadMessages, hasCachedThread, mergeIntoCachedThread } from "@/lib/chatThreadCache";
+import { setTabBarHidden } from "@/lib/tabBarVisibility";
 
 type Row = Record<string, any>;
 const POSTGREST_IN_BATCH_SIZE = 30;
@@ -1422,9 +1424,17 @@ export default function MessagesScreen() {
   ) => {
     const requestId = ++threadHistoryRequestRef.current;
     const key = participantHistoryKey(participant);
-    setThreadHistory((current) => current.key === key
-      ? { ...current, status: current.status === "ready" && current.messages.length ? "ready" : "loading" }
-      : { key, status: "loading", messages: [] });
+    // Render the cached history instantly; the fetch below refreshes it in
+    // the background and merges on top.
+    const cached = getCachedThreadMessages<Row>(key);
+    setThreadHistory((current) => {
+      if (hasCachedThread(key)) {
+        return { key, status: "ready", messages: mergeChatMessageRows(cached, current.key === key ? current.messages : []) };
+      }
+      return current.key === key
+        ? { ...current, status: current.status === "ready" && current.messages.length ? "ready" : "loading" }
+        : { key, status: "loading", messages: [] };
+    });
 
     try {
       const client = supabase;
@@ -1441,12 +1451,13 @@ export default function MessagesScreen() {
         12_000,
         "Chat history request timed out",
       );
+      const merged = mergeIntoCachedThread(key, history);
       if (requestId !== threadHistoryRequestRef.current) return;
       setThreadHistory((current) => ({
         key,
         status: "ready",
         messages: mergeChatMessageRows(
-          history,
+          merged,
           current.key === key ? current.messages : [],
         ),
       }));
@@ -1621,6 +1632,7 @@ export default function MessagesScreen() {
         const selectedParticipant = selectedHistoryParticipantRef.current;
         if (selectedParticipant?.bookingIds.includes(bookingId)) {
           const historyKey = participantHistoryKey(selectedParticipant);
+          mergeIntoCachedThread(historyKey, [incoming]);
           setThreadHistory((current) => current.key === historyKey
             ? {
                 ...current,
@@ -1759,6 +1771,13 @@ export default function MessagesScreen() {
       threadHistoryRequestRef.current += 1;
     };
   }, [selected?.id, selected?.bookingIds.join(","), loadSelectedHistory]);
+
+  // The conversation view covers the screen; hide the bottom tab bar while it is open.
+  useEffect(() => {
+    setTabBarHidden(Boolean(selected));
+    return () => setTabBarHidden(false);
+  }, [selected?.id]);
+
   const selectedBookingId = selected?.bookingId || null;
   const selectedBookingIdsKey = selected?.bookingIds.join(",") ?? "";
   useFocusEffect(useCallback(() => {

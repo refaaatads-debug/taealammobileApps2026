@@ -754,14 +754,24 @@ function SubscriptionRow({ subscription, plan, locale, t, formatNumber }: {
 function InvoiceRow({ row }: { row: Row }) {
   const colors = useColors();
   const { t, direction, locale, formatNumber } = useAppPreferences();
+  const [documentNotice, setDocumentNotice] = useState(false);
   const documentUrl = urlFromRow(row, "pdf_url", "pdfUrl", "invoice_url", "download_url");
   const qrUrl = urlFromRow(row, "qr_url", "qrUrl");
   const open = async (url: string | null) => {
     if (!url) return;
     await Linking.openURL(url);
   };
+  // The whole card opens the document; without one it says so instead of
+  // looking like the tap did nothing.
+  const onCardPress = () => {
+    if (documentUrl) {
+      void open(documentUrl);
+      return;
+    }
+    setDocumentNotice((current) => !current);
+  };
   return (
-    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <Pressable onPress={onCardPress} accessibilityRole="button" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <View style={styles.cardTop}>
         <Text style={[styles.price, { color: colors.primary }]}>{money(number(row, "total_amount", "amount", "net_amount"))}</Text>
         <Text style={[styles.badge, { color: colors.teal, backgroundColor: colors.tealSoft }]}>
@@ -777,6 +787,11 @@ function InvoiceRow({ row }: { row: Row }) {
       <ValueRow label={t("العملة", "Currency")} value={text(row, "currency") ?? "—"} />
       {number(row, "hours_purchased") !== null ? <ValueRow label={t("الساعات المشتراة", "Hours purchased")} value={`${formatNumber(number(row, "hours_purchased") ?? 0)} ${t("ساعة", "hours")}`} /> : null}
       {text(row, "qr_code") ? <ValueRow label={t("بيانات QR", "QR data")} value={t("محفوظة في الفاتورة", "Saved in invoice")} /> : null}
+      {documentNotice && !documentUrl ? (
+        <Text style={[styles.cardBody, { color: colors.mutedForeground, writingDirection: direction }]}>
+          {t("المستند غير متاح بعد", "The document is not available yet")}
+        </Text>
+      ) : null}
       {documentUrl || qrUrl ? (
         <View style={styles.invoiceActions}>
           {documentUrl ? (
@@ -793,7 +808,7 @@ function InvoiceRow({ row }: { row: Row }) {
           ) : null}
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 

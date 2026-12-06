@@ -1,7 +1,7 @@
 import '@/lib/sentry';
 import React, { useEffect } from 'react';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
+import { AppState, Image, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -30,7 +30,7 @@ import { profileUiTestMode, supabase } from '@/lib/supabase';
 import { useColors } from '@/hooks/useColors';
 import { InternalCallProvider } from '@/contexts/InternalCallContext';
 import { IncomingCallOverlay } from '@/components/IncomingCallOverlay';
-import { enforceAvailableUpdate } from '@/lib/appUpdates';
+import { enforceAvailableUpdate, fetchUpdateInBackground } from '@/lib/appUpdates';
 import { installGlobalErrorReporting, reportError } from '@/lib/errorReporting';
 import { startNetworkMonitor } from '@/lib/networkStatus';
 import { OfflineBanner } from '@/components/OfflineBanner';
@@ -1001,6 +1001,11 @@ export default function RootLayout() {
 
   useEffect(() => {
     void enforceAvailableUpdate();
+    void fetchUpdateInBackground();
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void fetchUpdateInBackground();
+    });
+    return () => appStateSubscription.remove();
   }, []);
 
   if (!fontsReady) {
