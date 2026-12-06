@@ -107,6 +107,10 @@ export default function LiveSessionScreen() {
   const isSessionCallActive = isActive && isCurrentCall;
   const isActiveRef = useRef(isSessionCallActive);
   const isCurrentCallRef = useRef(isCurrentCall);
+  // Set when the screen unmounts because of the automatic terminal-booking
+  // redirect (as opposed to the user leaving): the unmount cleanup then keeps
+  // the active internal call alive instead of ending it.
+  const autoRedirectedRef = useRef(false);
   const sessionJoinNotificationBookingRef = useRef<string | null>(null);
   const [lifecycle, setLifecycle] = useState<LiveSessionLifecycle>({
     startedAt: null,
@@ -206,6 +210,11 @@ export default function LiveSessionScreen() {
       lifecycle.endedAt ? 'ended' : lifecycle.sessionStatus,
       lifecycle.deliveryMode,
     )) return;
+    // An automatic redirect is not the user leaving the call: flag it so the
+    // unmount cleanup below keeps an active internal call alive instead of
+    // ending it server-side (the call overlay takes over once this screen
+    // unmounts).
+    autoRedirectedRef.current = true;
     router.replace('/(tabs)/bookings');
   }, [bookingId, lifecycle.bookingStatus, lifecycle.deliveryMode, lifecycle.endedAt, lifecycle.sessionStatus, lifecycleLoadedFor]);
   const isBookingStudent = Boolean(isStudent && profile?.id && lifecycle.studentId === profile.id);
@@ -675,8 +684,10 @@ export default function LiveSessionScreen() {
   useEffect(() => {
     return () => {
       void rtc.stop();
-      if (isActiveRef.current) void endCall().catch(() => undefined);
-      if (isCurrentCallRef.current) clearCall();
+      // Only end the call when the user actually left the room; an automatic
+      // redirect (terminal booking) must not kill a call they just accepted.
+      if (isActiveRef.current && !autoRedirectedRef.current) void endCall().catch(() => undefined);
+      if (isCurrentCallRef.current && !autoRedirectedRef.current) clearCall();
     };
   }, [clearCall, endCall, rtc.stop]);
 
