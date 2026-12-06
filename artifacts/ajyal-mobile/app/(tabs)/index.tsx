@@ -344,8 +344,6 @@ export default function HomeScreen() {
   const studentBalance = studentBalanceQuery.isSuccess
     ? studentBalanceQuery.data
     : studentDashboard?.balance ?? null;
-  const studentBalanceChecking = studentBalanceQuery.isLoading && !studentDashboard?.balance;
-  const studentBalanceError = studentBalanceQuery.isError && !studentDashboard?.balance;
   const incomingOpenRequests = incomingRequestsQuery.data
     ? countOpenBookingRequestGroups(incomingRequestsQuery.data)
     : 0;
@@ -548,12 +546,12 @@ export default function HomeScreen() {
         </Pressable>
       ) : null}
 
+       {isTeacher ? (
        <View style={[styles.todayPanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={[styles.todayHeader, { borderBottomColor: colors.border }]}>
            <View style={[styles.todaySignal, { backgroundColor: colors.tealSoft }]}><View style={[styles.signalDot, { backgroundColor: colors.teal }]} /><Text style={[styles.todaySignalText, { color: colors.teal, writingDirection: direction }]}>{t('محدث الآن', 'Updated now')}</Text></View>
-           <View style={[styles.todayHeaderCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start', backgroundColor: colors.navySoft, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }]}><Text style={[styles.todayEyebrow, { color: colors.primary, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('نظرة سريعة', 'Quick overview')}</Text><Text style={[styles.todayTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{role === 'student' ? t('ما ينتظرك اليوم', 'What awaits you today') : t('صورة يومك التعليمية', 'Your teaching day')}</Text></View>
+           <View style={[styles.todayHeaderCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start', backgroundColor: colors.navySoft, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }]}><Text style={[styles.todayEyebrow, { color: colors.primary, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('نظرة سريعة', 'Quick overview')}</Text><Text style={[styles.todayTitle, { color: colors.foreground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('صورة يومك التعليمية', 'Your teaching day')}</Text></View>
         </View>
-          {isTeacher ? (
             <View style={styles.teacherQuickOverview}>
               <View style={styles.metrics}>
                 <Metric value={formatNumber(teacherDashboard?.stats.students ?? 0)} label={t('طلاب نشطون', 'Active students')} icon="users" color={colors.teal} />
@@ -566,35 +564,7 @@ export default function HomeScreen() {
                 </View>
               ) : null}
             </View>
-         ) : (
-           <View style={styles.todayTasks}>
-              {todayTasks.slice(0, 4).map((task) => <TodayTaskRow key={task.id} {...task} />)}
-              {!todayTasks.length && !studentDashboardQuery.isLoading && !assignmentsQuery.isLoading && !unreadChatQuery.isLoading && !unreadChatQuery.isError ? (
-               <View style={[styles.todayEmpty, { backgroundColor: colors.tealSoft }]}>
-                 <View style={[styles.todayEmptyIcon, { backgroundColor: colors.card }]}><Icon name="check-circle" size={16} color={colors.teal} /></View>
-                  <Text style={[styles.todayEmptyText, { color: colors.accentForeground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('لا توجد مهام معلقة الآن', 'Nothing is waiting for you right now')}</Text>
-               </View>
-             ) : null}
-           </View>
-         )}
       </View>
-
-       {!isTeacher && studentDashboard ? (
-         <Pressable onPress={() => router.push('/subscription')} style={({ pressed }) => [styles.balanceCard, { backgroundColor: colors.primary, borderColor: colors.primary }, pressed && styles.pressed]}>
-           <View style={[styles.balanceIcon, { backgroundColor: colors.teal }]}><Icon name="clock" size={18} color={colors.primaryForeground} /></View>
-           <View style={[styles.balanceCopy, { alignItems: isRTL ? 'flex-end' : 'flex-start' }]}>
-              <View style={styles.balanceTopline}>
-                <Text style={[styles.balanceLabel, { color: colors.tint, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{t('رصيدك التعليمي', 'Learning balance')}</Text>
-                <View style={[styles.balanceBadge, { backgroundColor: colors.primaryForeground }]}>
-                  <View style={[styles.balanceBadgeDot, { backgroundColor: colors.teal }]} />
-                  <Text style={[styles.balanceBadgeText, { color: colors.primary }]}>{studentBalanceChecking ? t('جارٍ التحقق', 'Checking') : studentBalanceError ? t('تعذر التحقق', 'Unavailable') : studentBalance ? t('نشط', 'Active') : t('غير نشط', 'Inactive')}</Text>
-                </View>
-              </View>
-              <Text style={[styles.balanceValue, { color: colors.primaryForeground, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{studentBalanceChecking ? t('جارٍ التحقق من رصيدك…', 'Checking your balance…') : studentBalanceError ? t('تعذر تحميل الرصيد', 'Could not load balance') : studentBalance ? `${formatNumber(studentBalance.remainingMinutes)} ${t('دقيقة متاحة', 'minutes available')}` : t('لا يوجد اشتراك نشط', 'No active plan')}</Text>
-              <Text style={[styles.balanceMeta, { color: colors.tint, writingDirection: direction, textAlign: isRTL ? 'right' : 'left' }]}>{studentBalanceChecking ? t('نحدّث بيانات باقتك', 'Refreshing your plan') : studentBalanceError ? t('اسحب للتحديث أو أعد المحاولة', 'Refresh to try again') : studentBalance ? `${formatNumber(studentBalance.sessionsRemaining)} ${t('جلسة متبقية', 'sessions left')}${studentBalance.planName ? ` · ${studentBalance.planName}` : ''}` : t('استعرض الباقات المتاحة', 'View available plans')}</Text>
-           </View>
-           <View style={styles.balanceArrow}><Icon name={isRTL ? 'arrow-left' : 'arrow-right'} size={17} color={colors.tint} /></View>
-        </Pressable>
       ) : null}
 
        {isTeacher ? (
