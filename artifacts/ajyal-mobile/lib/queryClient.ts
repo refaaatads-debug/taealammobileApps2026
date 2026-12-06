@@ -37,6 +37,7 @@ export function wireFocusManager(): void {
 // Only the user's own lists are kept, scoped to one user id, and wiped on logout.
 const CACHE_KEY = "ajyal.queryCache.v1";
 const PERSIST_PREFIXES = [
+  "connected-section",
   "/api/me",
   "/api/sessions",
   "/api/booking-requests",

@@ -363,6 +363,18 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
     profileComplete: boolean;
   }>(["subscriptions", user?.id, detail], async () => {
     if (!supabase || !user) return { plans: [], subscriptions: [], deductions: [], freeTrialUsed: false, profileComplete: false };
+    const client = supabase;
+    // Kick off the bookings fetch in parallel with the first round: it only
+    // needs the user id, not any round-1 result.
+    const bookingsPromise = detail
+      ? client
+          .from("bookings")
+          .select("id, teacher_id, subject_id, subjects(name), scheduled_at, subscription_id, status, delivery_mode, duration_minutes, instruction_duration_minutes, balance_cost_minutes, in_person_package_minutes")
+          .eq("student_id", user.id)
+          .eq("status", "completed")
+          .order("scheduled_at", { ascending: false })
+          .limit(500)
+      : Promise.resolve({ data: [] as Row[] | null, error: null as null });
     const [plansResult, subscriptionsResult, profileResult] = await Promise.all([
       supabase.from("subscription_plans").select("*").order("price", { ascending: true }),
       supabase.from("user_subscriptions").select("*").eq("user_id", user.id).order("ends_at", { ascending: true }),
@@ -371,22 +383,32 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
     if (plansResult.error) throw plansResult.error;
     if (subscriptionsResult.error) throw subscriptionsResult.error;
     const profile = profileResult.data;
+    // Start the per-subscription credit-ledger RPCs as soon as the
+    // subscriptions are known instead of after the booking enrichment.
+    const creditHistoryPromise = detail
+      ? Promise.all(
+          ((subscriptionsResult.data ?? []) as Row[])
+            .map((row) => text(row, "id"))
+            .filter(Boolean)
+            .map(async (subscriptionId) => {
+              const result = await client.rpc(
+                "get_my_in_person_package_credit_history" as any,
+                { p_subscription_id: subscriptionId as string },
+              );
+              if (result.error) throw result.error;
+              return (result.data ?? []) as Row[];
+            }),
+        )
+      : Promise.resolve([] as Row[][]);
     let deductions: ConsumptionRecord[] = [];
     if (detail) {
       const subscriptions = (subscriptionsResult.data ?? []) as Row[];
-      const subscriptionIds = subscriptions.map((row) => text(row, "id")).filter(Boolean) as string[];
       const subscriptionById = new Map(subscriptions.map((row) => [String(row.id), row]));
       const planById = new Map(((plansResult.data ?? []) as Row[]).map((row) => [String(row.id), row]));
       // Match the web package-usage calculation: a completed booking counts
       // against the student's used minutes even when settlement detached it
       // from the original subscription row (subscription_id = NULL).
-      const bookingsResult = await supabase
-        .from("bookings")
-        .select("id, teacher_id, subject_id, subjects(name), scheduled_at, subscription_id, status, delivery_mode, duration_minutes, instruction_duration_minutes, balance_cost_minutes, in_person_package_minutes")
-        .eq("student_id", user.id)
-        .eq("status", "completed")
-        .order("scheduled_at", { ascending: false })
-        .limit(500);
+      const bookingsResult = await bookingsPromise;
       if (bookingsResult.error) throw bookingsResult.error;
       const bookings = (bookingsResult.data ?? []) as Row[];
       if (bookings.length) {
@@ -401,7 +423,6 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
           .filter(Boolean))] as string[];
         const sessionsBatches: string[][] = [];
         for (let index = 0; index < bookingIds.length; index += 30) sessionsBatches.push(bookingIds.slice(index, index + 30));
-        const client = supabase;
         const [sessionsResult, profilesResult, teacherProfilesResult] = await Promise.all([
           Promise.all(sessionsBatches.map((batch) =>
             client.from("sessions").select("booking_id, duration_minutes, duration_seconds, deducted_minutes, short_session, started_at, ended_at").in("booking_id", batch),
@@ -468,16 +489,7 @@ function SubscriptionsScreen({ detail }: { detail: boolean }) {
           };
         });
       }
-      const creditHistoryRows = (
-        await Promise.all(subscriptionIds.map(async (subscriptionId) => {
-          const result = await supabase!.rpc(
-            "get_my_in_person_package_credit_history" as any,
-            { p_subscription_id: subscriptionId },
-          );
-          if (result.error) throw result.error;
-          return (result.data ?? []) as Row[];
-        }))
-      ).flat();
+      const creditHistoryRows = (await creditHistoryPromise).flat();
       if (creditHistoryRows.length) {
         const ledgerBookingIds = new Set(
           creditHistoryRows.map((row) => text(row, "booking_id")).filter(Boolean) as string[],
