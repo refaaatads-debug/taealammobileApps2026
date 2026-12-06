@@ -147,8 +147,21 @@ export function usePrivateFileUrl(value: string, bucket: string) {
   // the effect already recorded an error, and showing it beats an endless spinner.
   const visible = result.baseKey === baseKey
     && (result.status !== "ready" || Date.now() < validUntil(result));
+  const displayStatus = visible ? result.status : ("loading" as const);
+
+  // Display-level guarantee: ANY state that renders as "loading" resolves to a
+  // retryable error within 30s, no matter which path produced it (sign chain,
+  // expired cached URL, unresolved auth). A later successful sign still wins.
+  useEffect(() => {
+    if (displayStatus !== "loading") return undefined;
+    const displayWatchdog = setTimeout(() => {
+      setResult({ baseKey, url: null, status: "error", signedAt: 0 });
+    }, 30_000);
+    return () => clearTimeout(displayWatchdog);
+  }, [displayStatus, baseKey]);
+
   return {
-    status: visible ? result.status : ("loading" as const),
+    status: displayStatus,
     url: visible ? result.url : null,
     retry: () => { gate.invalidate(); setAttempt((current) => current + 1); },
   };
