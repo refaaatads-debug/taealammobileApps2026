@@ -5,7 +5,7 @@ import { useColors } from '@/hooks/useColors';
 import { useAjyal } from '@/hooks/useAjyal';
 import { EmptyState, Header, Icon, Screen, SessionCard, LoadingBlock } from '@/components/AjyalUI';
 import BookingsSchedule from '@/components/BookingsSchedule';
-import { getListBookingRequestsQueryKey, getListMyNotificationsQueryKey, getListMySessionsQueryKey, useCancelBookingRequest, useDecideBookingRequest, useDeleteBookingRequest, useListBookingRequests, useListMySessions } from '@workspace/api-client-react';
+import { getListBookingRequestsQueryKey, getListMyNotificationsQueryKey, getListMySessionsQueryKey, useCancelBookingRequest, useDeleteBookingRequest, useListBookingRequests, useListMySessions } from '@workspace/api-client-react';
 import type { BookingRequest } from '@workspace/api-client-react';
 import type { Session } from '@/constants/localData';
 import { supabase } from '@/lib/supabase';
@@ -15,7 +15,7 @@ import { useRealtimeReconnect } from '@/lib/useRealtimeReconnect';
 import { canConfirmInPersonAttendance, canRevealInPersonAttendanceCode, canStudentCancelInPersonRequest, inPersonAttendanceAction } from '@/lib/inPersonScheduling';
 import { getInPersonBookingIds } from '@/lib/inPersonBookingDetails';
 import { getInPersonBookingSnapshot } from '@/lib/inPersonBookingSnapshot';
-import { getTeacherInPersonDecisionOutcome, isTeacherBookingNotification, refreshTeacherBookingTaskCounts } from '@/lib/teacherBookingTaskSync';
+import { getTeacherInPersonDecisionOutcome, isTeacherBookingNotification } from '@/lib/teacherBookingTaskSync';
 import { applyBookingRequestStatusUpdate, filterBookingRequestGroupsByStatus, filterUnbookedAcceptedRequestGroups, groupBookingRequests, isPendingBookingRequest } from '@/lib/bookingRequestPresentation';
 import SwipeDecisionControl from '@/components/SwipeDecisionControl';
 import { BookingRequestCard } from '@/components/BookingRequestCard';
@@ -64,10 +64,8 @@ export default function BookingsScreen() {
   const [cancelInPersonTarget, setCancelInPersonTarget] = useState<{ groupId: string; subject: string } | null>(null);
   const [cancelInPersonBusy, setCancelInPersonBusy] = useState(false);
   const [deleteRequestTarget, setDeleteRequestTarget] = useState<BookingRequest | null>(null);
-  const [rejectRequestTarget, setRejectRequestTarget] = useState<{ request: BookingRequest; groupCount: number } | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [studentRequestSection, setStudentRequestSection] = useState<StudentRequestSection>('pending');
-  const [decisionFeedback, setDecisionFeedback] = useState<'accepted' | 'rejected' | 'error' | null>(null);
   const requestView = role === 'teacher' ? 'incoming' : 'mine';
   const sessionView = 'upcoming';
   const sessionsQuery = useListMySessions({ view: sessionView }, { query: { enabled: roleResolved, queryKey: getListMySessionsQueryKey({ view: sessionView }), staleTime: 15_000, refetchOnMount: 'always', refetchInterval: roleResolved && isFocused ? 45_000 : false, refetchOnWindowFocus: true, refetchOnReconnect: true } });
@@ -140,67 +138,6 @@ export default function BookingsScreen() {
       return Array.isArray(result.data) ? result.data as Array<Record<string, unknown>> : [];
     },
   });
-  const decisionMutation = useDecideBookingRequest({
-    mutation: {
-      onSuccess: async (_data, variables) => {
-        if (role === 'teacher') {
-          queryClient.setQueryData<BookingRequest[]>(
-            getListBookingRequestsQueryKey({ view: 'incoming' }),
-            (currentRequests) => applyBookingRequestStatusUpdate(
-              currentRequests,
-              { id: variables.id, groupId: variables.data.groupId, status: variables.data.status },
-              'teacher',
-            ),
-          );
-        }
-        setDecisionFeedback(variables.data.status);
-        await Promise.all([
-          requestQuery.refetch(),
-          sessionsQuery.refetch(),
-          historyQuery.refetch(),
-          ...(profile?.id ? [refreshTeacherBookingTaskCounts(queryClient, profile.id, getListBookingRequestsQueryKey({ view: 'incoming' }))] : []),
-          queryClient.invalidateQueries({ queryKey: getListMyNotificationsQueryKey() }),
-          queryClient.invalidateQueries({ queryKey: ['teacher-dashboard'] }),
-        ]);
-      },
-      onError: (error) => {
-        if (isAlreadyClosedBookingRequestError(error)) {
-          setDecisionFeedback(null);
-          void Promise.all([
-            requestQuery.refetch(),
-            sessionsQuery.refetch(),
-            historyQuery.refetch(),
-            ...(profile?.id ? [refreshTeacherBookingTaskCounts(queryClient, profile.id, getListBookingRequestsQueryKey({ view: 'incoming' }))] : []),
-            queryClient.invalidateQueries({ queryKey: ['teacher-dashboard'] }),
-          ]);
-          return;
-        }
-         setDecisionFeedback('error');
-         const message = error instanceof Error ? error.message : t('تحقق من الاتصال ثم حاول مرة أخرى.', 'Check your connection and try again.');
-         Alert.alert(t('تعذر تحديث الطلب', 'Could not update request'), message);
-      },
-    },
-  });
-  const submitDecision = (request: BookingRequest, status: 'accepted' | 'rejected') => {
-    decisionMutation.mutate({
-      id: request.id,
-      data: { status, groupId: request.groupId ?? undefined },
-    });
-  };
-  const decideRequest = (request: BookingRequest, groupCount: number, status: 'accepted' | 'rejected') => {
-    setDecisionFeedback(null);
-    if (status !== 'rejected') {
-      submitDecision(request, status);
-      return;
-    }
-    setRejectRequestTarget({ request, groupCount });
-  };
-  const confirmRejectRequest = () => {
-    if (!rejectRequestTarget) return;
-    const { request } = rejectRequestTarget;
-    setRejectRequestTarget(null);
-    submitDecision(request, 'rejected');
-  };
   const cancelRequestMutation = useCancelBookingRequest({
     mutation: {
       onSuccess: async () => {
@@ -548,68 +485,6 @@ export default function BookingsScreen() {
       {sessionListExpanded ? (sessionsQuery.isError || historyQuery.isError || requestQuery.isError ? <EmptyState icon="alert-circle" title={t('تعذر تحميل الحجوزات', 'Unable to load bookings')} body={t('تحقق من اتصالك ثم أعد المحاولة.', 'Check your connection and try again.')} action={t('إعادة المحاولة', 'Try again')} onAction={() => { void sessionsQuery.refetch(); void historyQuery.refetch(); void requestQuery.refetch(); }} /> : visibleSessions.length ? role === 'teacher' && isHistoryView ? <View style={styles.studentGroups}>{historyGroups.map((group) => <StudentSessionGroup key={group.studentName} studentName={group.studentName} sessions={group.sessions} role={role} onOpenSession={openSession} onJoinSession={(id) => router.push({ pathname: '/live-session', params: { booking: id } })} />)}</View> : visibleSessions.map(renderSessionCard) : <EmptyState icon="calendar" title={t('لا توجد جلسات هنا', 'No sessions here')} body={view === 'past' ? t('ستظهر الجلسات المكتملة أو المنتهية بعد موعدها.', 'Completed and ended sessions will appear here.') : role === 'teacher' ? t('ستظهر الجلسات بعد قبول طلبات الطلاب.', 'Sessions appear after accepting student requests.') : t('ستظهر الجلسات المؤكدة بعد قبول المعلم لطلبك.', 'Confirmed sessions appear after your teacher accepts.')} />) : null}
     </>
   );
-  const requestSection = (
-    <View style={styles.requestSections} testID="upcoming-booking-requests">
-      {decisionFeedback ? (
-        <View style={[styles.decisionFeedback, { backgroundColor: decisionFeedback === 'accepted' ? colors.tealSoft : decisionFeedback === 'rejected' ? colors.goldSoft : colors.accent, borderColor: decisionFeedback === 'accepted' ? colors.teal : decisionFeedback === 'rejected' ? colors.accentForeground : colors.destructive }]}>
-          <View style={[styles.decisionFeedbackIcon, { backgroundColor: decisionFeedback === 'accepted' ? colors.teal : decisionFeedback === 'rejected' ? colors.accent : colors.destructive }]}><Icon name={decisionFeedback === 'accepted' ? 'check-circle' : 'alert-circle'} size={17} color={colors.primaryForeground} /></View>
-          <Text style={[styles.decisionFeedbackText, { color: decisionFeedback === 'accepted' ? colors.teal : decisionFeedback === 'rejected' ? colors.accentForeground : colors.destructive, writingDirection: direction, textAlign: direction === 'rtl' ? 'right' : 'left' }]}>
-            {decisionFeedback === 'accepted'
-              ? t('تم قبول الطلب وتحديث الحجوزات والإشعارات مباشرة.', 'Request accepted. Bookings and notifications were updated immediately.')
-              : decisionFeedback === 'rejected'
-                ? t('تم رفض الطلب وإشعار الطالب مباشرة.', 'Request rejected. The student was notified immediately.')
-                : t('تعذر تحديث الطلب. تحقق من الاتصال وحاول مرة أخرى.', 'The request could not be updated. Check your connection and try again.')}
-          </Text>
-        </View>
-      ) : null}
-      <View style={[styles.sectionLead, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <View style={[styles.sectionLeadIcon, { backgroundColor: colors.navySoft }]}><Icon name="inbox" size={19} color={colors.primary} /></View>
-        <View style={styles.sectionLeadCopy}>
-          <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.sectionLeadTitle, { color: colors.foreground, writingDirection: direction }]}>{t('طلبات الحصص القادمة', 'Upcoming lesson requests')}</Text>
-          <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.sectionLeadBody, { color: colors.mutedForeground, writingDirection: direction }]}>{role === 'teacher' ? t('طلبات الطلاب الواردة بانتظار قرارك.', 'Incoming student requests waiting for your decision.') : t('طلباتك التي تنتظر قبول المعلم.', 'Your requests waiting for teacher acceptance.')}</Text>
-        </View>
-        <View style={[styles.sectionLeadCount, { backgroundColor: colors.tealSoft }]}>
-          <Text style={[styles.sectionLeadCountText, { color: colors.teal }]}>{formatNumber(incomingRequestRows.length + pendingInPersonRequestRows.length)}</Text>
-          <Text style={[styles.sectionLeadCountLabel, { color: colors.teal }]}>{t('طلب', 'requests')}</Text>
-        </View>
-        {role === 'teacher' ? (
-          <Pressable
-            testID="open-teacher-requests-page"
-            accessibilityRole="button"
-            accessibilityLabel={t('فتح صفحة الطلبات', 'Open requests page')}
-            onPress={() => router.push('/requests' as never)}
-            style={({ pressed }) => [styles.requestsPageLink, { backgroundColor: colors.tealSoft }, pressed && styles.pressed]}
-          >
-            <Icon name="chevron-left" size={16} color={colors.teal} />
-          </Pressable>
-        ) : null}
-      </View>
-      {(requestQuery.isError || inPersonRequestsQuery.isError) && !incomingRequestRows.length && !pendingInPersonRequestRows.length ? (
-        <EmptyState icon="alert-circle" title={t('تعذر تحميل طلبات الحصص', 'Unable to load lesson requests')} body={t('تحقق من اتصالك ثم أعد المحاولة.', 'Check your connection and try again.')} action={t('إعادة المحاولة', 'Try again')} onAction={() => { void requestQuery.refetch(); void inPersonRequestsQuery.refetch(); }} />
-      ) : incomingRequestRows.length || pendingInPersonRequestRows.length ? (
-        <View style={styles.requests}>
-          {pendingInPersonRequestRows.map((item, index) => <InPersonRequestCard key={`teacher-in-person-${String(item.request_group_id ?? index)}`} item={item} role="teacher" onDecisionComplete={() => { void Promise.all([inPersonRequestsQuery.refetch(), sessionsQuery.refetch(), historyQuery.refetch(), ...(profile?.id ? [refreshTeacherBookingTaskCounts(queryClient, profile.id, getListBookingRequestsQueryKey({ view: 'incoming' }))] : [])]); }} />)}
-          {incomingRequestRows.map(({ request, count, items }, index) => (
-            <BookingRequestCard
-              key={`upcoming-request-${request.groupId || request.id}-${request.id}-${index}`}
-              request={request}
-              groupCount={count}
-              groupItems={items}
-              busy={decisionMutation.isPending}
-              cancelling={cancelRequestMutation.isPending && cancelRequestTarget?.id === request.id}
-              deleting={deleteRequestMutation.isPending && deleteRequestTarget?.id === request.id}
-              onExpired={() => { void requestQuery.refetch(); }}
-              onCancel={role === 'student' && request.status === 'open' ? () => requestBookingCancel(request) : undefined}
-              onDelete={role === 'student' && ['rejected', 'cancelled', 'expired'].includes(request.status) ? () => requestBookingDelete(request) : undefined}
-               onDecision={role === 'teacher' ? (status) => decideRequest(request, count, status) : undefined}
-            />
-          ))}
-        </View>
-      ) : (
-        <EmptyState icon="inbox" title={t('لا توجد طلبات حصص قادمة', 'No upcoming lesson requests')} body={role === 'teacher' ? t('ستظهر هنا طلبات الطلاب الجديدة عند وصولها.', 'New student requests will appear here when they arrive.') : t('ستظهر هنا طلباتك الجديدة حتى يقبلها المعلم.', 'Your new requests will appear here until the teacher accepts them.')} />
-      )}
-    </View>
-  );
   const teacherUpcomingSection = (
     <View style={styles.requestSections} testID="upcoming-lessons">
       <View style={[styles.sectionLead, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -811,7 +686,7 @@ export default function BookingsScreen() {
            <View style={styles.introCopy}>
              <View style={styles.introKicker}><View style={[styles.kickerDot, { backgroundColor: colors.accent }]} /><Text numberOfLines={1} style={[styles.introLabel, { color: colors.primaryForeground }]}>{t('مساحتك التعليمية', 'Your learning space')}</Text></View>
              <Text numberOfLines={1} style={[styles.introTitle, { color: colors.primaryForeground, writingDirection: direction }]}>{role === 'student' ? t('رتّب جلستك القادمة', 'Plan your next session') : t('كل جلساتك في مكان واحد', 'Your sessions, in one place')}</Text>
-             <Text numberOfLines={2} style={[styles.introBody, { color: colors.primaryForeground, writingDirection: direction }]}>{role === 'student' ? t('تابع طلباتك ومواعيدك المؤكدة بسهولة.', 'Track requests and confirmed sessions with ease.') : t('تابع طلبات الطلاب ومواعيدك القادمة بوضوح.', 'Track student requests and upcoming sessions with clarity.')}</Text>
+             <Text numberOfLines={2} style={[styles.introBody, { color: colors.primaryForeground, writingDirection: direction }]}>{role === 'student' ? t('تابع طلباتك ومواعيدك المؤكدة بسهولة.', 'Track requests and confirmed sessions with ease.') : t('تابع مواعيدك وحصصك القادمة بوضوح.', 'Track your upcoming sessions and lessons with clarity.')}</Text>
            </View>
            <View style={[styles.heroAside, { backgroundColor: colors.primaryForeground + '16', borderColor: colors.primaryForeground + '22' }]}>
              <View style={[styles.heroAsideIcon, { backgroundColor: colors.teal }]}>
@@ -823,11 +698,15 @@ export default function BookingsScreen() {
          </View>
           <View style={styles.introBottom}>
            <View style={styles.heroStats}>
-             <View style={styles.heroStat}>
-               <Text style={[styles.heroStatValue, { color: colors.primaryForeground }]}>{formatNumber(pendingRequestCount)}</Text>
-                 <Text numberOfLines={1} style={[styles.heroStatLabel, { color: colors.primaryForeground }]}>{t('طلبات قادمة', 'Upcoming requests')}</Text>
-             </View>
-             <View style={styles.heroStatDivider} />
+             {role === 'student' ? (
+               <>
+                 <View style={styles.heroStat}>
+                   <Text style={[styles.heroStatValue, { color: colors.primaryForeground }]}>{formatNumber(pendingRequestCount)}</Text>
+                   <Text numberOfLines={1} style={[styles.heroStatLabel, { color: colors.primaryForeground }]}>{t('طلبات قادمة', 'Upcoming requests')}</Text>
+                 </View>
+                 <View style={styles.heroStatDivider} />
+               </>
+             ) : null}
              <View style={styles.heroStat}>
                 <Text style={[styles.heroStatValue, { color: colors.primaryForeground }]}>{formatNumber(activeSessionCount)}</Text>
                 <Text numberOfLines={1} style={[styles.heroStatLabel, { color: colors.primaryForeground }]}>{t('حصص قادمة', 'Upcoming lessons')}</Text>
@@ -861,7 +740,7 @@ export default function BookingsScreen() {
           <View style={[styles.heroOrbSmall, { backgroundColor: colors.teal }]} />
         </View>
         {sessionsQuery.isLoading || historyQuery.isLoading || requestQuery.isLoading ? <LoadingBlock /> : null}
-          {role === 'teacher' ? <>{requestSection}{teacherUpcomingSection}</> : <>{studentAvailableSection}{studentRequestSections}</>}
+          {role === 'teacher' ? teacherUpcomingSection : <>{studentAvailableSection}{studentRequestSections}</>}
         {!sessionsQuery.isLoading && !historyQuery.isLoading ? (
           <BookingsSchedule
             sessions={scheduleSessions}
@@ -925,47 +804,6 @@ export default function BookingsScreen() {
               <View style={styles.modalActions}>
                 <Pressable onPress={() => setDeleteRequestTarget(null)} style={[styles.modalButton, { borderColor: colors.border }]}><Text style={[styles.modalButtonText, { color: colors.mutedForeground }]}>{t('تراجع', 'Go back')}</Text></Pressable>
                 <Pressable disabled={deleteRequestMutation.isPending} onPress={confirmRequestDelete} style={[styles.modalButton, { backgroundColor: deleteRequestMutation.isPending ? colors.muted : colors.destructive }]}><Text style={[styles.modalButtonText, { color: colors.destructiveForeground }]}>{deleteRequestMutation.isPending ? t('جارٍ الحذف…', 'Deleting…') : t('حذف الطلب', 'Delete request')}</Text></Pressable>
-              </View>
-            </View>
-          </View>
-        </Modal>
-        <Modal visible={Boolean(rejectRequestTarget)} transparent animationType="fade" onRequestClose={() => setRejectRequestTarget(null)}>
-          <View style={styles.modalBackdrop}>
-            <View style={[styles.modalCard, styles.rejectModalCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <View style={[styles.rejectModalIcon, { backgroundColor: colors.tealSoft }]}>
-                <Icon name="alert-triangle" size={22} color={colors.teal} />
-              </View>
-              <Text style={[styles.modalTitle, { color: colors.foreground, writingDirection: direction }]}>
-                {t('تحذير قبل رفض الطلب', 'Warning before rejecting')}
-              </Text>
-              <Text style={[styles.modalBody, { color: colors.mutedForeground, writingDirection: direction }]}>
-                {rejectRequestTarget
-                  ? t(
-                    `هل أنت متأكد من رفض طلب ${rejectRequestTarget.request.studentName ? `الطالب ${rejectRequestTarget.request.studentName}` : 'الطالب'}؟ سيتم رفض ${rejectRequestTarget.groupCount > 1 ? 'هذه المواعيد' : 'هذا الموعد'} وإشعار الطالب بذلك، وستعود دقائق الحجز إلى رصيد الطالب. لا يمكن التراجع عن هذا الإجراء.`,
-                    `Are you sure you want to reject ${rejectRequestTarget.request.studentName ? `student ${rejectRequestTarget.request.studentName}'s` : 'this student’s'} request? ${rejectRequestTarget.groupCount > 1 ? 'These appointments' : 'This appointment'} will be rejected and the student will be notified. The booking minutes will return to the student’s balance. This cannot be undone.`,
-                  )
-                  : ''}
-              </Text>
-              <View style={styles.modalActions}>
-                <Pressable
-                  testID="cancel-reject-booking-request"
-                  accessibilityRole="button"
-                  onPress={() => setRejectRequestTarget(null)}
-                  style={({ pressed }) => [styles.modalButton, { borderColor: colors.border }, pressed && styles.pressed]}
-                >
-                  <Text style={[styles.modalButtonText, { color: colors.mutedForeground }]}>{t('تراجع', 'Go back')}</Text>
-                </Pressable>
-                <Pressable
-                  testID="confirm-reject-booking-request"
-                  accessibilityRole="button"
-                  disabled={decisionMutation.isPending}
-                  onPress={confirmRejectRequest}
-                  style={({ pressed }) => [styles.modalButton, { backgroundColor: decisionMutation.isPending ? colors.muted : colors.destructive }, pressed && styles.pressed]}
-                >
-                  <Text style={[styles.modalButtonText, { color: colors.destructiveForeground }]}>
-                    {decisionMutation.isPending ? t('جارٍ الرفض…', 'Rejecting…') : t('تأكيد الرفض', 'Confirm rejection')}
-                  </Text>
-                </Pressable>
               </View>
             </View>
           </View>
