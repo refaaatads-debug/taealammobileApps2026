@@ -56,7 +56,7 @@ import {
 } from "@/lib/chatMessageHistory";
 import { setActiveChatBookingIds } from "@/lib/activeChatNotifications";
 import { withTimeout } from "@/lib/asyncTimeout";
-import { getCachedThreadMessages, hasCachedThread, mergeIntoCachedThread } from "@/lib/chatThreadCache";
+import { getCachedThreadMessages, hasCachedThread, hydrateChatThreadCache, mergeIntoCachedThread } from "@/lib/chatThreadCache";
 import { readChatListSnapshot, peekChatListSnapshot, writeChatListSnapshot } from "@/lib/chatListCache";
 import { setTabBarHidden } from "@/lib/tabBarVisibility";
 
@@ -646,8 +646,7 @@ function Composer({
   onCancelRecord,
   onTogglePause,
   recordPaused,
-  recordElapsedMs,
-  recordLevels,
+  recorder,
   menuOpen,
   recording,
   busy,
@@ -662,8 +661,7 @@ function Composer({
   onCancelRecord: () => void;
   onTogglePause: () => void;
   recordPaused: boolean;
-  recordElapsedMs: number;
-  recordLevels: number[];
+  recorder: ReturnType<typeof useAudioRecorder>;
   menuOpen: boolean;
   recording: boolean;
   busy: boolean;
@@ -674,6 +672,37 @@ function Composer({
   const isRTL = direction === "rtl";
   const wrapRef = useRef<View>(null);
   const [keyboardLift, setKeyboardLift] = useState(0);
+  // Recorder clock + waveform live here so their frequent updates only
+  // re-render the composer. Levels come from expo-audio metering
+  // (dB, about -60 to 0). Without metering the bars stay low, not faked.
+  const recorderState = useAudioRecorderState(recorder, 100);
+  const [recordElapsedMs, setRecordElapsedMs] = useState(0);
+  const [recordLevels, setRecordLevels] = useState<number[]>([]);
+  const recordPausedRef = useRef(false);
+  recordPausedRef.current = recordPaused;
+  useEffect(() => {
+    if (!recording) {
+      setRecordElapsedMs(0);
+      setRecordLevels([]);
+      return undefined;
+    }
+    const startedAt = Date.now();
+    let accumulated = 0;
+    let lastTick = startedAt;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      if (!recordPausedRef.current) accumulated += now - lastTick;
+      lastTick = now;
+      setRecordElapsedMs(accumulated);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [recording]);
+  useEffect(() => {
+    if (!recording || recordPaused) return;
+    const metering = typeof recorderState.metering === "number" ? recorderState.metering : -60;
+    const level = Math.max(0.06, Math.min(1, (metering + 60) / 60));
+    setRecordLevels((current) => [...current.slice(-39), level]);
+  }, [recorderState.metering, recorderState.durationMillis, recording, recordPaused]);
   // On some Android devices the keyboard still covers the input after the keyboard
   // view has moved it. Measure the input against the keyboard top and lift it by
   // whatever still overlaps. The lift resets when the keyboard closes.
@@ -848,10 +877,7 @@ function ConversationView({
     ]);
   };
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
-  const recorderState = useAudioRecorderState(recorder, 100);
   const [recordPaused, setRecordPaused] = useState(false);
-  const [recordElapsedMs, setRecordElapsedMs] = useState(0);
-  const [recordLevels, setRecordLevels] = useState<number[]>([]);
   const webCancelRef = useRef(false);
   // Voice notes show up in the list right away and settle once the upload is done.
   const [pendingVoice, setPendingVoice] = useState<{ key: string; asset: UploadAsset; status: "uploading" | "failed"; createdAt: string }[]>([]);
@@ -860,34 +886,12 @@ function ConversationView({
   const webStreamRef = useRef<MediaStream | null>(null);
   const webChunksRef = useRef<Blob[]>([]);
 
-  // Timer and waveform for the recording bar. Levels come from expo-audio metering
-  // (dB, about -60 to 0). Without metering the bars stay low, not faked.
+  // Reset the pause state when a recording session ends. The elapsed timer and
+  // waveform levels live inside Composer so their 100ms metering ticks only
+  // re-render the recorder bar, not the whole screen (message list included).
   useEffect(() => {
-    if (!recording) {
-      setRecordPaused(false);
-      setRecordElapsedMs(0);
-      setRecordLevels([]);
-      return undefined;
-    }
-    const startedAt = Date.now();
-    let accumulated = 0;
-    let lastTick = startedAt;
-    const timer = setInterval(() => {
-      const now = Date.now();
-      if (!recordPausedRef.current) accumulated += now - lastTick;
-      lastTick = now;
-      setRecordElapsedMs(accumulated);
-    }, 200);
-    return () => clearInterval(timer);
+    if (!recording) setRecordPaused(false);
   }, [recording]);
-  const recordPausedRef = useRef(false);
-  recordPausedRef.current = recordPaused;
-  useEffect(() => {
-    if (!recording || recordPaused) return;
-    const metering = typeof recorderState.metering === "number" ? recorderState.metering : -60;
-    const level = Math.max(0.06, Math.min(1, (metering + 60) / 60));
-    setRecordLevels((current) => [...current.slice(-39), level]);
-  }, [recorderState.metering, recorderState.durationMillis, recording, recordPaused]);
 
   const toggleRecordPause = () => {
     try {
@@ -1200,7 +1204,7 @@ function ConversationView({
   const peerOnline = usePeerOnline(participant.participantId);
   const readByPeer = useChatReceipts(userId, messages as { id?: unknown; sender_id?: unknown }[]);
   return (
-    <Screen scroll={false} contentStyle={[styles.conversationScreen, { paddingTop: insets.top, backgroundColor: WA.bg }]}>
+    <Screen scroll={false} contentStyle={[styles.conversationScreen, { paddingTop: insets.top, paddingBottom: insets.bottom + 8, backgroundColor: WA.bg }]}>
       <KeyboardAvoidingView behavior="padding" style={styles.keyboardRoot} keyboardVerticalOffset={0}>
         <BrandGradient style={styles.waThreadHead}>
           <View style={[styles.waThreadHeadRow, { flexDirection: isRTL ? "row-reverse" : "row" }]}>
@@ -1383,8 +1387,7 @@ function ConversationView({
           onCancelRecord={() => void cancelRecording()}
           onTogglePause={toggleRecordPause}
           recordPaused={recordPaused}
-          recordElapsedMs={recordElapsedMs}
-          recordLevels={recordLevels}
+          recorder={recorder}
           menuOpen={menuOpen}
           recording={recording}
           busy={busy}
@@ -1432,8 +1435,9 @@ export default function MessagesScreen() {
   ) => {
     const requestId = ++threadHistoryRequestRef.current;
     const key = participantHistoryKey(participant);
-    // Render the cached history instantly; the fetch below refreshes it in
-    // the background and merges on top.
+    // Render the cached history instantly (persisted per user, so cold starts
+    // are instant too); the fetch below refreshes it in the background.
+    if (user?.id) await hydrateChatThreadCache(user.id);
     const cached = getCachedThreadMessages<Row>(key);
     setThreadHistory((current) => {
       if (hasCachedThread(key)) {
@@ -1482,6 +1486,9 @@ export default function MessagesScreen() {
   }, []);
 
   const backgroundLoadRef = useRef<Promise<void> | null>(null);
+  useEffect(() => {
+    if (user?.id) void hydrateChatThreadCache(user.id);
+  }, [user?.id]);
   const loadNow = useCallback(async (options: { showLoading?: boolean } = {}) => {
     const requestId = ++loadRequestRef.current;
     const showLoading = options.showLoading ?? true;
@@ -1818,10 +1825,12 @@ export default function MessagesScreen() {
   }, [selected?.id, selected?.bookingIds.join(","), loadSelectedHistory]);
 
   // The conversation view covers the screen; hide the bottom tab bar while it is open.
-  useEffect(() => {
+  // Focus-aware so leaving the messages tab by any path (back, header arrow, tab
+  // switch, deep link) always restores the bar.
+  useFocusEffect(useCallback(() => {
     setTabBarHidden(Boolean(selected));
     return () => setTabBarHidden(false);
-  }, [selected?.id]);
+  }, [selected]));
 
   const selectedBookingId = selected?.bookingId || null;
   const selectedBookingIdsKey = selected?.bookingIds.join(",") ?? "";

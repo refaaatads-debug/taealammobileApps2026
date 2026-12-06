@@ -25,6 +25,23 @@ type Result = {
 
 const EMPTY: Result = { baseKey: "", url: null, status: "loading", signedAt: 0 };
 
+// Module-level signed-URL cache keyed by owner+file+bucket. Scrolling a
+// message out and back in (or reopening a thread) remounts the hook; without
+// this cache every remount re-signs and the attachment flashes back to
+// "loading" even though the previous URL is still valid.
+const urlCache = new Map<string, { url: string; signedAt: number }>();
+
+function cacheKeyFor(owner: string, value: string, bucket: string): string {
+  return JSON.stringify([owner, value, bucket]);
+}
+
+function cachedUrl(owner: string, value: string, bucket: string): { url: string; signedAt: number } | null {
+  const entry = urlCache.get(cacheKeyFor(owner, value, bucket));
+  if (!entry) return null;
+  if (Date.now() >= entry.signedAt + PRIVATE_FILE_TTL_SECONDS * 1000 - URL_SAFETY_MARGIN_MS) return null;
+  return entry;
+}
+
 function validUntil(result: Result) {
   return result.signedAt + PRIVATE_FILE_TTL_SECONDS * 1000 - URL_SAFETY_MARGIN_MS;
 }
@@ -74,8 +91,13 @@ export function usePrivateFileUrl(value: string, bucket: string) {
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const previous = resultRef.current;
     const hasUsableUrl = previous.baseKey === baseKey && previous.status === "ready" && Date.now() < validUntil(previous);
-    // Keep the URL that is already on screen while a new one is requested.
-    if (!hasUsableUrl) setResult({ baseKey, url: null, status: "loading", signedAt: 0 });
+    // Keep the URL that is already on screen while a new one is requested,
+    // and seed instantly from the module cache when we have a live one.
+    if (!hasUsableUrl) {
+      const cached = cachedUrl(owner, value, bucket);
+      if (cached) setResult({ baseKey, url: cached.url, status: "ready", signedAt: cached.signedAt });
+      else setResult({ baseKey, url: null, status: "loading", signedAt: 0 });
+    }
 
     if (!owner || !value) {
       setResult({ baseKey, url: null, status: "error", signedAt: 0 });
@@ -85,6 +107,7 @@ export function usePrivateFileUrl(value: string, bucket: string) {
     const sign = (retriesLeft: number) => {
       const requestedAt = Date.now();
       signPrivateFile(supabase, value, bucket, supabaseUrl).then((url) => {
+        urlCache.set(cacheKeyFor(owner, value, bucket), { url, signedAt: requestedAt });
         if (!gate.isCurrent(request)) return;
         setResult({ baseKey, url, status: "ready", signedAt: requestedAt });
         timer = setTimeout(() => setAttempt((n) => n + 1), Math.max(1_000, PRIVATE_FILE_REFRESH_MS - (Date.now() - requestedAt)));
