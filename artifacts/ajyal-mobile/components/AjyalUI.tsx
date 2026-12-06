@@ -417,15 +417,18 @@ const studentDashboardActions: DashboardAction[] = [
 ];
 
 const teacherDashboardActions: DashboardAction[] = [
-  { id: 'teacher-schedule', title: 'جدول المعلّم', subtitle: 'حصصك وتوفرك', icon: 'calendar', tone: 'navy' },
   { id: 'students', title: 'قائمة الطلاب', subtitle: 'طلابك وتقدمهم', icon: 'users', tone: 'teal' },
-  { id: 'review', title: 'مراجعة الواجبات', subtitle: 'تسليمات تحتاج مراجعة', icon: 'check-square', tone: 'gold' },
+  { id: 'teacher-schedule', title: 'جدول المعلّم', subtitle: 'حصصك وتوفرك', icon: 'calendar', tone: 'navy' },
+  { id: 'requests', title: 'الطلبات الجديدة', subtitle: 'بانتظار قرارك', icon: 'inbox', tone: 'gold' },
   { id: 'teacher-materials', title: 'المواد التعليمية', subtitle: 'مواد جلساتك', icon: 'book-open', tone: 'teal' },
-  { id: 'wallet', title: 'المحفظة والأرباح', subtitle: 'رصيدك وطلبات السحب', icon: 'credit-card', tone: 'gold' },
-  { id: 'teacher-sessions', title: 'الجلسات والحجوزات', subtitle: 'نظرة على مواعيدك', icon: 'clock', tone: 'navy' },
+  { id: 'community', title: 'المجتمع المهنى', subtitle: 'شارك مع زملائك', icon: 'message-circle', tone: 'teal' },
 ];
 
 const dashboardTranslations: Record<string, string> = {
+  'الطلبات الجديدة': 'New requests',
+  'بانتظار قرارك': 'Awaiting your decision',
+  'المجتمع المهنى': 'Professional community',
+  'شارك مع زملائك': 'Share with your peers',
   'ابحث عن معلم': 'Find a teacher',
   'معلمون مناسبون لك': 'Teachers matched to you',
   'حجز معلم حضوري': 'Book an in-person teacher',
@@ -495,10 +498,10 @@ function DashboardToolsMosaic({
   const { t, direction, formatNumber } = useAppPreferences();
   const isRTL = direction === 'rtl';
   const featureActionId = role === 'student' ? 'smart-teacher' : 'students';
-  const wideActionId = role === 'student' ? null : 'review';
+  const wideActionId = null;
   const visualOrder = role === 'student'
     ? ['smart-teacher', 'subscriptions', 'find-teacher', 'in-person', 'bookings', 'materials', 'assignments']
-    : ['students', 'teacher-schedule', 'wallet', 'teacher-sessions', 'teacher-materials', 'review'];
+    : ['students', 'teacher-schedule', 'requests', 'teacher-materials', 'community'];
   const orderedActions = [...actions].sort((a, b) => visualOrder.indexOf(a.id) - visualOrder.indexOf(b.id));
 
   return (
