@@ -6,10 +6,10 @@ import {
   FlatList,
   Keyboard,
   Image,
-  Linking,
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { BlurHashImage } from "@/components/BlurHashImage";
+import * as WebBrowser from "expo-web-browser";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import {
@@ -219,7 +220,8 @@ async function openChatFile(url: string, fileName: string) {
     const resolvedUrl = await resolveChatFileUrl(url);
     if (!resolvedUrl) throw new Error("المرفق غير متاح");
     if (Platform.OS !== "web") {
-      await Linking.openURL(resolvedUrl);
+      // In-app browser sheet: chat attachments never leave the app.
+      await WebBrowser.openBrowserAsync(resolvedUrl);
       return;
     }
     const response = await fetch(resolvedUrl);
@@ -524,12 +526,34 @@ function VoiceMessage({
   );
 }
 
+function ImageViewerModal({ visible, uri, onClose }: { visible: boolean; uri: string | null; onClose: () => void }) {
+  return (
+    <Modal visible={visible} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <View style={styles.imageViewerBackdrop}>
+        <ScrollView
+          maximumZoomScale={4}
+          minimumZoomScale={1}
+          pinchGestureEnabled
+          centerContent
+          contentContainerStyle={styles.imageViewerContent}
+        >
+          {uri ? <Image source={{ uri }} style={styles.imageViewerImage} resizeMode="contain" /> : null}
+        </ScrollView>
+        <Pressable onPress={onClose} style={styles.imageViewerClose} accessibilityRole="button" accessibilityLabel="إغلاق الصورة">
+          <Icon name="x" size={22} color="#FFFFFF" />
+        </Pressable>
+      </View>
+    </Modal>
+  );
+}
+
 function MessageAttachment({ message, outgoing }: { message: Row; outgoing: boolean }) {
   const colors = useColors();
   const url = text(message, "file_url");
   const fileType = text(message, "file_type");
   const fileName = text(message, "file_name") || "المرفق";
   const resolved = usePrivateFileUrl(url, "chat-files");
+  const [viewerOpen, setViewerOpen] = useState(false);
   if (!url) return null;
   if (fileType.startsWith("audio/")) {
     return (
@@ -561,10 +585,13 @@ function MessageAttachment({ message, outgoing }: { message: Row; outgoing: bool
   }
   if (fileType.startsWith("image/")) {
     return (
-      <Pressable onPress={() => void openChatFile(url, fileName)} style={styles.imageAttachment}>
-        <BlurHashImage uri={resolved.url} style={styles.attachmentImage} />
-        <Text style={[styles.attachmentName, { color: outgoing ? colors.tint : colors.mutedForeground }]} numberOfLines={1}>{fileName}</Text>
-      </Pressable>
+      <>
+        <Pressable onPress={() => setViewerOpen(true)} style={styles.imageAttachment} accessibilityRole="imagebutton" accessibilityLabel={fileName}>
+          <BlurHashImage uri={resolved.url} style={styles.attachmentImage} />
+          <Text style={[styles.attachmentName, { color: outgoing ? colors.tint : colors.mutedForeground }]} numberOfLines={1}>{fileName}</Text>
+        </Pressable>
+        <ImageViewerModal visible={viewerOpen} uri={resolved.url} onClose={() => setViewerOpen(false)} />
+      </>
     );
   }
   return (
@@ -2196,6 +2223,10 @@ const styles = StyleSheet.create({
   recordingText: { flex: 1, textAlign: "right", writingDirection: "rtl", fontSize: 11, fontFamily: "Inter_600SemiBold" },
   stopRecord: { width: 38, height: 38, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   imageAttachment: { maxWidth: 230 },
+  imageViewerBackdrop: { flex: 1, backgroundColor: "#000000" },
+  imageViewerContent: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
+  imageViewerImage: { width: "100%", height: "100%" },
+  imageViewerClose: { position: "absolute", top: 48, right: 20, width: 38, height: 38, borderRadius: 19, backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" },
   attachmentImage: { width: 210, height: 145, borderRadius: 12 },
   attachmentName: { textAlign: "right", writingDirection: "rtl", fontSize: 9, fontFamily: "Inter_400Regular", marginTop: 5 },
   fileAttachment: { minWidth: 190, maxWidth: 240, borderRadius: 12, padding: 8, flexDirection: "row", alignItems: "center", gap: 8 },
