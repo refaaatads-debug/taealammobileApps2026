@@ -1,7 +1,7 @@
 import '@/lib/sentry';
 import React, { useEffect } from 'react';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { AppState, Image, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
+import { Animated, AppState, Easing, Image, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -49,6 +49,31 @@ import { shouldRenderSignInForm } from '@/lib/authBootstrap';
 import PhoneAuthScreen from '@/components/PhoneAuthScreen';
 
 SplashScreen.preventAutoHideAsync();
+
+const BRAND_STAR = require('@/assets/images/ajyal-star.png');
+
+const BOOT_TRACK_W = 118;
+const BOOT_SEG_W = 47;
+
+/** Indeterminate progress bar for the boot loading screen (approved design:
+ * green segment sliding along a light track). */
+function BootProgressBar(): React.ReactElement {
+  const anim = React.useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(anim, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [anim]);
+  const translateX = anim.interpolate({ inputRange: [0, 1], outputRange: [-BOOT_SEG_W, BOOT_TRACK_W] });
+  return (
+    <View style={styles.bootTrack}>
+      <Animated.View style={[styles.bootSegment, { transform: [{ translateX }] }]} />
+    </View>
+  );
+}
+
 
 wireFocusManager();
 startRealtimeKeeper();
@@ -415,8 +440,12 @@ function RootLayoutNav() {
   if (!isPasswordRecovery && bootstrapLoading && !bootstrapTimedOut) {
     overlay = (
       <View style={[styles.loadingScreen, { backgroundColor: colors.background }]}>
-        <View style={[styles.loadingLogo, { backgroundColor: colors.primary }]}><Image source={BRAND_ICON} style={styles.logoImage} /></View>
-        <Text style={[styles.loadingTagline, { color: colors.mutedForeground }]}>{t('رحلة تعليمية ممتعة', 'A joyful learning journey')}</Text>
+        <View style={styles.bootCluster}>
+          <Image source={BRAND_STAR} style={styles.bootStar} resizeMode="contain" />
+          <Text style={[styles.bootTitle, { color: colors.primary }]}>{t('جاري تحميل بياناتك', 'Loading your data')}</Text>
+          <Text style={[styles.bootTagline, { color: colors.mutedForeground }]}>{t('رحلة تعليمية ممتعة', 'A joyful learning journey')}</Text>
+          <BootProgressBar />
+        </View>
       </View>
     );
   }
@@ -974,6 +1003,12 @@ const styles = StyleSheet.create({
   authSkeleton: { width: 154, height: 13, borderRadius: 6 },
   authSkeletonSmall: { width: 105, marginTop: 10 },
   loadingTagline: { fontSize: 13, lineHeight: 20, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl' },
+  bootCluster: { alignItems: 'center', marginTop: -40 },
+  bootStar: { width: 120, height: 120 },
+  bootTitle: { fontSize: 16, lineHeight: 24, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl', marginTop: 28 },
+  bootTagline: { fontSize: 12, lineHeight: 18, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl', marginTop: 6 },
+  bootTrack: { width: BOOT_TRACK_W, height: 5, borderRadius: 3, backgroundColor: '#E8ECEF', marginTop: 16, overflow: 'hidden' },
+  bootSegment: { width: BOOT_SEG_W, height: 5, borderRadius: 3, backgroundColor: '#31A67F' },
   authErrorTitle: { width: '100%', maxWidth: 340, fontSize: 20, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl', marginTop: 18 },
   authErrorText: { width: '100%', maxWidth: 340, fontSize: 12, lineHeight: 20, fontFamily: 'Inter_400Regular', textAlign: 'center', writingDirection: 'rtl', marginTop: 10 },
   authErrorActions: { width: '100%', maxWidth: 340, gap: 10, marginTop: 20 },
