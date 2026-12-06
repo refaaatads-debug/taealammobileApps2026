@@ -106,11 +106,25 @@ async function loadProfileDataOnce(
   userId: string,
   role: ProfileRole,
 ): Promise<ProfileData> {
-  const baseResult = await client
+  const baseQuery = client
     .from("profiles")
     .select("full_name,phone,teaching_stage,gender,notify_before_session,notify_after_session,notify_subscription_expiry")
     .eq("user_id", userId)
     .single();
+  if (role !== "student") {
+    // Teacher path: everything loads in a single parallel round. The
+    // teacher_subjects lookup joins teacher_profiles so it does not need to
+    // wait for the teacher profile id.
+    const [baseResult, teacherResult, subjectResult, certificateResult, relationResult] = await Promise.all([
+      baseQuery,
+      client.from("teacher_profiles").select("*").eq("user_id", userId).single(),
+      client.from("subjects").select("id,name").order("name"),
+      client.from("teacher_certificates").select("*").eq("teacher_id", userId).order("created_at", { ascending: false }),
+      client.from("teacher_subjects").select("subject_id, teacher_profiles!inner(user_id)").eq("teacher_profiles.user_id", userId),
+    ]);
+    return buildTeacherProfileData(baseResult, teacherResult, subjectResult, certificateResult, relationResult);
+  }
+  const baseResult = await baseQuery;
   throwIfError(baseResult, "Could not load the account profile.");
   const base = record(baseResult.data);
 
@@ -138,16 +152,46 @@ async function loadProfileDataOnce(
     certificates: [],
   };
 
-  if (role === "student") return data;
+  return data;
+}
 
-  const [teacherResult, subjectResult, certificateResult] = await Promise.all([
-    client.from("teacher_profiles").select("*").eq("user_id", userId).single(),
-    client.from("subjects").select("id,name").order("name"),
-    client.from("teacher_certificates").select("*").eq("teacher_id", userId).order("created_at", { ascending: false }),
-  ]);
+function buildTeacherProfileData(
+  baseResult: QueryResult,
+  teacherResult: QueryResult,
+  subjectResult: QueryResult,
+  certificateResult: QueryResult,
+  relationResult: QueryResult,
+): ProfileData {
+  throwIfError(baseResult, "Could not load the account profile.");
   throwIfError(teacherResult, "Could not load teacher details.");
   throwIfError(subjectResult, "Could not load teaching subjects.");
   throwIfError(certificateResult, "Could not load teacher certificates.");
+  throwIfError(relationResult, "Could not load the teacher's selected subject.");
+  const base = record(baseResult.data);
+
+  const data: ProfileData = {
+    fullName: text(base, "full_name"),
+    phone: text(base, "phone"),
+    studentStage: text(base, "teaching_stage"),
+    notifyBefore: typeof base.notify_before_session === "boolean" ? base.notify_before_session : true,
+    notifyAfter: typeof base.notify_after_session === "boolean" ? base.notify_after_session : true,
+    notifyExpiry: typeof base.notify_subscription_expiry === "boolean" ? base.notify_subscription_expiry : true,
+    teacherProfileId: null,
+    bio: "",
+    yearsExperience: "",
+    nationality: "",
+    availableFrom: "",
+    availableTo: "",
+    availableDays: [],
+    bankName: "",
+    iban: "",
+    accountHolder: "",
+    teachingStages: [],
+    gender: "",
+    selectedSubject: null,
+    subjects: [],
+    certificates: [],
+  };
 
   const teacher = record(teacherResult.data);
   const teacherProfileId = text(teacher, "id");
@@ -178,11 +222,6 @@ async function loadProfileDataOnce(
   ));
   data.certificates = rows(certificateResult.data);
 
-  const relationResult = await client
-    .from("teacher_subjects")
-    .select("subject_id")
-    .eq("teacher_id", teacherProfileId);
-  throwIfError(relationResult, "Could not load the teacher's selected subject.");
   const relation = rows(relationResult.data)[0];
   data.selectedSubject = typeof relation?.subject_id === "string" ? relation.subject_id : null;
 

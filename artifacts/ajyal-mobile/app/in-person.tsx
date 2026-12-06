@@ -159,12 +159,19 @@ export default function InPersonScreen() {
     setSearchPerformed(false);
     setTeacherResultsVisible(false);
     try {
-      const [cityResult, addressResult, subjectResult] = await Promise.all([
+      // One parallel round: the teacher queries do not depend on the
+      // city/address/subject results, so they all start together.
+      const [cityResult, addressResult, subjectResult, requestsResult, settingResult, bookingsResult] = await Promise.all([
         supabase.from("cities").select("id,name_ar,name_en,in_person_enabled").eq("country_iso2", "SA").eq("is_active", true).order("name_ar"),
         role === "student"
           ? supabase.from("user_addresses").select("id,city_id,street_address,district,additional_details,latitude,longitude,is_primary,created_at").eq("owner_id", user.id).order("created_at", { ascending: false })
           : Promise.resolve({ data: [], error: null }),
         role === "student" ? supabase.from("subjects").select("id,name").order("name") : Promise.resolve({ data: [], error: null }),
+        role === "teacher" ? supabase.rpc("list_teacher_in_person_requests_priced") : Promise.resolve({ data: [], error: null }),
+        role === "teacher" ? supabase.rpc("get_my_teacher_in_person_settings") : Promise.resolve({ data: null, error: null }),
+        role === "teacher"
+          ? supabase.from("bookings").select("id,scheduled_at,instruction_duration_minutes,balance_cost_minutes,status,session_status,attendance_confirmed_at").eq("teacher_id", user.id).eq("delivery_mode", "in_person").order("scheduled_at", { ascending: false }).limit(20)
+          : Promise.resolve({ data: [], error: null }),
       ]);
       if (cityResult.error) throw cityResult.error;
       if (addressResult.error) throw addressResult.error;
@@ -179,11 +186,6 @@ export default function InPersonScreen() {
         setAddressId(selected?.id ?? "");
         setCityId(selected?.city_id ?? "");
       } else {
-        const [requestsResult, settingResult, bookingsResult] = await Promise.all([
-          supabase.rpc("list_teacher_in_person_requests_priced"),
-          supabase.rpc("get_my_teacher_in_person_settings"),
-          supabase.from("bookings").select("id,scheduled_at,instruction_duration_minutes,balance_cost_minutes,status,session_status,attendance_confirmed_at").eq("teacher_id", user.id).eq("delivery_mode", "in_person").order("scheduled_at", { ascending: false }).limit(20),
-        ]);
         if (requestsResult.error) throw requestsResult.error;
         if (settingResult.error) throw settingResult.error;
         if (bookingsResult.error) throw bookingsResult.error;

@@ -238,12 +238,21 @@ export function RatingScreen() {
     }
     let mounted = true;
     void (async () => {
-      const result = await supabase
-        .from("bookings")
-        .select("id,teacher_id,subject_id,subjects(name),scheduled_at")
-        .eq("student_id", user.id)
-        .eq("status", "completed")
-        .order("scheduled_at", { ascending: false });
+      // Reviews load in parallel: they are already filtered to this student,
+      // so the booking-id batches are unnecessary.
+      const [result, reviewResult] = await Promise.all([
+        supabase
+          .from("bookings")
+          .select("id,teacher_id,subject_id,subjects(name),scheduled_at")
+          .eq("student_id", user.id)
+          .eq("status", "completed")
+          .order("scheduled_at", { ascending: false })
+          .limit(200),
+        supabase
+          .from("reviews")
+          .select("booking_id")
+          .eq("student_id", user.id),
+      ]);
       if (result.error) {
         if (mounted) {
           setError(true);
@@ -261,19 +270,6 @@ export function RatingScreen() {
         return;
       }
 
-      const bookingIds = completedRows.map((row) => String(row.id));
-      const reviewBatches: string[][] = [];
-      for (let index = 0; index < bookingIds.length; index += 30) reviewBatches.push(bookingIds.slice(index, index + 30));
-      const client = supabase;
-      const reviewResults = await Promise.all(reviewBatches.map((batch) =>
-        client
-          .from("reviews")
-          .select("booking_id")
-          .eq("student_id", user.id)
-          .in("booking_id", batch),
-      ));
-      const reviewError = reviewResults.find((result) => result.error)?.error;
-      const reviewResult = { data: reviewResults.flatMap((result) => result.data ?? []), error: reviewError ?? null };
       if (reviewResult.error) {
         if (mounted) {
           setError(true);

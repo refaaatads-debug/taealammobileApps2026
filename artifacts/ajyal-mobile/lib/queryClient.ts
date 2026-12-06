@@ -37,13 +37,28 @@ export function wireFocusManager(): void {
 // Only the user's own lists are kept, scoped to one user id, and wiped on logout.
 const CACHE_KEY = "ajyal.queryCache.v1";
 const PERSIST_PREFIXES = [
+  "ajyal",
   "connected-section",
+  "student-dashboard",
+  "teacher-dashboard",
+  "student-active-balance",
+  "teacher-net-summary",
+  "teacher-available-balance",
+  "teacher-assignment-submissions",
+  "student-unread-chat-count",
+  "teacher-in-person-request-count",
+  "in-person-request-groups",
+  "in-person-session-details",
+  "home-in-person-booking-details",
+  "canonical-booking-modes",
   "/api/me",
   "/api/sessions",
   "/api/booking-requests",
   "/api/student/dashboard",
   "/api/assignments",
   "/api/notifications",
+  "/api/students",
+  "/api/teachers",
 ];
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
