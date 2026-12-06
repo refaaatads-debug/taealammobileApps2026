@@ -927,7 +927,6 @@ function AuthInput({
 }
 
 const styles = StyleSheet.create({
-  initialLoadingScreen: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F6F7F9' },
   rootNavigator: { flex: 1 },
   overlay: { ...StyleSheet.absoluteFill, zIndex: 20 },
   authScreen: { flex: 1 },
@@ -1027,13 +1026,6 @@ export default function RootLayout() {
   const [fontsReady, setFontsReady] = React.useState(false);
 
   useEffect(() => {
-    // Hide the native splash as soon as the JS tree mounts instead of waiting
-    // for font loading; the boot overlay/first screen renders immediately and
-    // bundled fonts swap in a moment later.
-    void SplashScreen.hideAsync();
-  }, []);
-
-  useEffect(() => {
     let mounted = true;
     void appFontsReady.then(() => {
       if (mounted) setFontsReady(true);
@@ -1044,6 +1036,12 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
+    // Keep the native splash up until the bundled fonts are ready so the first
+    // rendered frame is never unstyled text. No boot UI replaces it.
+    if (fontsReady) void SplashScreen.hideAsync();
+  }, [fontsReady]);
+
+  useEffect(() => {
     void enforceAvailableUpdate();
     void fetchUpdateInBackground();
     const appStateSubscription = AppState.addEventListener('change', (state) => {
@@ -1052,8 +1050,10 @@ export default function RootLayout() {
     return () => appStateSubscription.remove();
   }, []);
 
-  // Keep fontsReady referenced: fonts load in parallel and apply when ready.
-  void fontsReady;
+  // Hold the whole tree until bundled fonts load; the native splash stays
+  // visible underneath (preventAutoHideAsync above), so there is no flash of
+  // unstyled text and no logo screen comes back.
+  if (!fontsReady) return null;
 
   return (
     <SafeAreaProvider>
