@@ -8,6 +8,7 @@ import { useColors } from "@/hooks/useColors";
 import { getAddressDeleteFailureMessage, getLocationSaveFailureMessage } from "@/lib/profileAddressErrors";
 import { savedAddressSummary, savedAddressCountText } from "@/lib/savedAddressSummary";
 import { supabase } from "@/lib/supabase";
+import { withTimeout } from "@/lib/asyncTimeout";
 
 type City = { id: string; name_ar: string };
 type Address = { id: string; city_id: string; street_address: string; latitude: number; longitude: number; is_primary?: boolean };
@@ -46,17 +47,28 @@ export default function ProfileInPersonSection({ number, role, userId }: { numbe
     if (role !== "student") return;
     let cancelled = false;
     setSummary(null); setSummaryError(false);
+    const fetchSummary = async () => {
+      if (!supabase || !userId) throw new Error("not_signed_in");
+      const result = await supabase.from("user_addresses" as any).select("city_id,is_primary").eq("owner_id",userId);
+      if (result.error) throw result.error;
+      const rows = (result.data ?? []) as {city_id:string;is_primary?:boolean}[];
+      const ids = [...new Set(rows.map(row=>row.city_id).filter(Boolean))];
+      const cityResult = ids.length ? await supabase.from("cities" as any).select("id,name_ar").in("id",ids) : {data:[],error:null};
+      if (cityResult.error) throw cityResult.error;
+      return savedAddressSummary(rows,(cityResult.data ?? []) as City[]);
+    };
+    // Bounded timeout + one retry: on a stale/black-holed connection the
+    // fetch can hang forever and the summary would stay on the loading label.
     void (async () => {
-      try {
-        if (!supabase || !userId) throw new Error("not_signed_in");
-        const result = await supabase.from("user_addresses" as any).select("city_id,is_primary").eq("owner_id",userId);
-        if (result.error) throw result.error;
-        const rows = (result.data ?? []) as {city_id:string;is_primary?:boolean}[];
-        const ids = [...new Set(rows.map(row=>row.city_id).filter(Boolean))];
-        const cityResult = ids.length ? await supabase.from("cities" as any).select("id,name_ar").in("id",ids) : {data:[],error:null};
-        if (cityResult.error) throw cityResult.error;
-        if (!cancelled) setSummary(savedAddressSummary(rows,(cityResult.data ?? []) as City[]));
-      } catch { if (!cancelled) setSummaryError(true); }
+      for (let attempt = 0; attempt < 2 && !cancelled; attempt++) {
+        try {
+          const value = await withTimeout(fetchSummary(), 8000, "address-summary-timeout");
+          if (!cancelled) setSummary(value);
+          return;
+        } catch {
+          if (attempt === 1 && !cancelled) setSummaryError(true);
+        }
+      }
     })();
     return () => { cancelled = true; };
   }, [userId, role, summaryAttempt]);
@@ -104,7 +116,11 @@ export default function ProfileInPersonSection({ number, role, userId }: { numbe
           .eq("owner_id", userId)
           .order("is_primary", { ascending: false })
         : supabase.rpc("get_my_teacher_in_person_settings" as any);
-      const [cityResult, detailsResult] = await Promise.all([cityRequest, detailsRequest]);
+      const [cityResult, detailsResult] = await withTimeout(
+        Promise.all([cityRequest, detailsRequest]),
+        10000,
+        "in-person-load-timeout",
+      );
       if (cityResult.error) throw cityResult.error;
       if (detailsResult.error) throw detailsResult.error;
       setCities((cityResult.data ?? []) as City[]);
