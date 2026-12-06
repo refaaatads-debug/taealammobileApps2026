@@ -23,15 +23,22 @@ function setOnline(value: boolean) {
   listeners.forEach((l) => l(value));
 }
 
-async function probe(): Promise<boolean> {
+async function probeOnce(url: string): Promise<boolean> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6000);
   try {
-    await fetch(`${supabaseUrl}/auth/v1/health?_=${Date.now()}`, {
+    await fetch(`${url}?_=${Date.now()}`, {
       method: 'GET',
       signal: controller.signal,
-      // Kong answers 401 without an apikey; send it so the health check is a real one.
-      headers: supabasePublishableKey ? { apikey: supabasePublishableKey } : undefined,
+      // Kong answers 401 without an apikey; send it so the health check is a real
+      // one. Connection: close forces a fresh connection per probe so a poisoned
+      // pool entry (half-open socket after a network switch) can't keep every
+      // probe failing while the browser on the same device connects fine.
+      headers: {
+        ...(supabasePublishableKey ? { apikey: supabasePublishableKey } : {}),
+        'Cache-Control': 'no-cache',
+        Connection: 'close',
+      },
     });
     return true; // any HTTP answer means the network works
   } catch {
@@ -39,6 +46,13 @@ async function probe(): Promise<boolean> {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function probe(): Promise<boolean> {
+  if (await probeOnce(`${supabaseUrl}/auth/v1/health`)) return true;
+  // Fallback: the site root is a different backend route — mirrors exactly what
+  // a browser on the same device checks.
+  return probeOnce(supabaseUrl);
 }
 
 function schedule(delay: number) {
