@@ -36,6 +36,15 @@ import { normalizeBookingRequestStatus } from "../lib/bookingRequestStatus";
 import { normalizeStage, normalizeStageList } from "../lib/teachingStages";
 import { resolveSessionPresentationStatus, sessionTeachingDurationMinutes } from "../lib/sessionPresentation";
 
+// Mirrors web src/lib/bookingExpiry.ts and the SQL function
+// auto_expire_stale_bookings: a booking expires only after
+// scheduled_at + duration_minutes + 30min grace, and never while a session
+// has started. The app must not cut the student off earlier than the DB does.
+const BOOKING_EXPIRY_GRACE_MINUTES = 30;
+function isBookingPastExpiry(startsAtMs: number, durationMinutes: number): boolean {
+  return startsAtMs + (durationMinutes + BOOKING_EXPIRY_GRACE_MINUTES) * 60_000 <= Date.now();
+}
+
 const router: IRouter = Router();
 
 type Tone = "teal" | "gold" | "navy";
@@ -72,7 +81,7 @@ async function mapSessions(rows: typeof bookingsTable.$inferSelect[], userId: st
     : [];
   const users = new Map(participants.map((participant) => [participant.id, participant]));
   return ListMySessionsResponse.parse(rows.map((row) => {
-    const isExpired = row.startsAt.getTime() <= Date.now() && ["pending", "confirmed"].includes(row.status);
+    const isExpired = isBookingPastExpiry(row.startsAt.getTime(), row.durationMinutes ?? 60) && ["pending", "confirmed"].includes(row.status);
     return {
       id: row.id,
       title: row.title,
@@ -414,7 +423,7 @@ function mapRemoteSession(row: RemoteRow, userId: string, people: Map<string, Re
   const durationMinutes = sessionTeachingDurationMinutes(row);
   const rawStatus = remoteString(row, "status") ?? "confirmed";
   const sessionStatus = resolveSessionPresentationStatus(row, lifecycle);
-  const isExpired = startsAt.getTime() <= Date.now()
+  const isExpired = isBookingPastExpiry(startsAt.getTime(), durationMinutes)
     && ["pending", "confirmed"].includes(rawStatus)
     && sessionStatus !== "in_progress"
     && sessionStatus !== "waiting_acceptance";
@@ -1380,11 +1389,15 @@ async function listRemoteSessions(accessToken: string, userId: string, view: Ses
   if (view === "upcoming") {
     const upperBound = new Date(now.getTime() + 90 * 24 * 60 * 60_000).toISOString();
     const inPersonCodeWindowStart = new Date(now.getTime() - 15 * 60_000).toISOString();
+    // Widest possible grace lookback: duration is per-row, so fetch a full day
+    // back and let mapRemoteSession's duration+30min grace rule decide what is
+    // still joinable instead of dropping bookings at their start time.
+    const graceLookbackStart = new Date(now.getTime() - 24 * 60 * 60_000).toISOString();
     query.status = "in.(confirmed,pending)";
     // Keep immediate-session bookings visible after their scheduled_at is set
     // to "now". They must remain in the bookings list while waiting for the
     // other participant and while the live session is active.
-    query.or = `(and(scheduled_at.gt.${nowIso},scheduled_at.lte.${upperBound}),session_status.eq.waiting_acceptance,session_status.eq.in_progress,and(delivery_mode.eq.in_person,scheduled_at.gt.${inPersonCodeWindowStart},scheduled_at.lte.${nowIso}))`;
+    query.or = `(and(scheduled_at.gt.${graceLookbackStart},scheduled_at.lte.${upperBound}),session_status.eq.waiting_acceptance,session_status.eq.in_progress,and(delivery_mode.eq.in_person,scheduled_at.gt.${inPersonCodeWindowStart},scheduled_at.lte.${nowIso}))`;
   } else {
     // Match the platform schedule: history includes completed and cancelled
     // bookings, not only records that are still confirmed.
@@ -1422,7 +1435,11 @@ async function listRemoteSessions(accessToken: string, userId: string, view: Ses
     .map((row) => mapRemoteSession(row, userId, people, lifecycleByBookingId.get(String(row.id)) ?? null))
     // A stale bookings.session_status must not keep an ended session in the
     // live/upcoming list. sessions.ended_at is the authoritative end signal.
-    .filter((session) => view !== "upcoming" || session.sessionStatus !== "completed")
+    // Rows past their duration+30min grace show as expired in history instead;
+    // rows still within their grace window are live and belong to upcoming only.
+    .filter((session) => view === "upcoming"
+      ? session.sessionStatus !== "completed" && session.status !== "expired"
+      : session.status !== "upcoming")
     .sort((left, right) => {
       const leftLive = left.sessionStatus === "in_progress" ? 0 : 1;
       const rightLive = right.sessionStatus === "in_progress" ? 0 : 1;
