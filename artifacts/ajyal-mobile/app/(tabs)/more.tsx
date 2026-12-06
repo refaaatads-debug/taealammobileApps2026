@@ -8,7 +8,7 @@ import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { Header, Icon, Screen } from '@/components/AjyalUI';
 
 type MenuItem = {
-  icon: 'search' | 'zap' | 'message-circle' | 'book-open' | 'users' | 'briefcase' | 'credit-card' | 'help-circle' | 'settings' | 'calendar' | 'clipboard' | 'bell' | 'user' | 'star' | 'file-text' | 'award' | 'dollar-sign' | 'phone' | 'camera';
+  icon: 'search' | 'zap' | 'message-circle' | 'book-open' | 'users' | 'briefcase' | 'credit-card' | 'help-circle' | 'settings' | 'calendar' | 'clipboard' | 'bell' | 'user' | 'star' | 'file-text' | 'award' | 'dollar-sign' | 'phone' | 'camera' | 'inbox';
   title: string;
   body: string;
   route?: string;
@@ -33,6 +33,7 @@ const studentItems: MenuItem[] = [
 ];
 
 const teacherItems: MenuItem[] = [
+  { icon: 'inbox', title: 'الطلبات', body: 'راجع طلبات الطلاب الجديدة واقبلها أو ارفضها', route: '/requests', tone: 'gold' },
   { icon: 'users', title: 'الطلاب', body: 'تابع طلابك وابدأ محادثة أو مكالمة', route: '/students', tone: 'teal' },
   { icon: 'clipboard', title: 'الواجبات والمراجعة', body: 'راجع تسليمات الطلاب واعتمد النتائج', route: '/assignments', tone: 'gold' },
   { icon: 'book-open', title: 'جهّز المادة العلمية', body: 'روابط الكتب والمصادر لتجهيز الدروس', route: '/teacher-learning-materials', tone: 'teal' },
@@ -69,6 +70,8 @@ const menuTranslations: Record<string, string> = {
   'الرصيد المتاح وطلبات السحب السابقة': 'Available balance and past withdrawal requests',
   'محفظة الاتصال': 'Call wallet',
   'رصيد المحفظة وسجل المكالمات الهاتفية': 'Your wallet balance and phone call history',
+  'الطلبات': 'Requests',
+  'راجع طلبات الطلاب الجديدة واقبلها أو ارفضها': 'Review new student requests and accept or decline them',
   'الطلاب': 'Students',
   'تابع طلابك وابدأ محادثة أو مكالمة': 'Track students and start a chat or call',
   'الواجبات والمراجعة': 'Assignments and review',

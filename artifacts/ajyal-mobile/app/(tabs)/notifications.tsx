@@ -60,12 +60,13 @@ function getNotificationGroup(item: ApiNotification): NotificationGroupKey {
   }
 }
 
-type NotificationRoute = '/bookings' | '/messages' | '/assignments' | '/support' | '/subscription' | '/invoices' | '/profile' | '/notifications';
+type NotificationRoute = '/requests' | '/bookings' | '/messages' | '/assignments' | '/support' | '/subscription' | '/invoices' | '/profile' | '/notifications';
 
-function getNotificationRoute(item: ApiNotification): NotificationRoute | null {
+function getNotificationRoute(item: ApiNotification, isTeacher = false): NotificationRoute | null {
   const explicitRoute = item.route;
   if (
-    explicitRoute === '/bookings'
+    explicitRoute === '/requests'
+    || explicitRoute === '/bookings'
     || explicitRoute === '/messages'
     || explicitRoute === '/assignments'
     || explicitRoute === '/support'
@@ -91,6 +92,7 @@ function getNotificationRoute(item: ApiNotification): NotificationRoute | null {
   if (type === 'payment' || type === 'subscription' || type === 'subscription_updated') return '/subscription';
   if (type === 'invoice') return '/invoices';
   if (type === 'teacher_in_person_approval' || type === 'teacher_in_person_availability') return '/profile';
+  if (isTeacher && (type === 'booking_request' || type === 'instant_session')) return '/requests';
   if (
     type === 'booking_request'
     || type === 'booking_confirmed'
@@ -137,6 +139,7 @@ export default function NotificationsScreen() {
   const { t, direction, formatNumber } = useAppPreferences();
   const isRTL = direction === 'rtl';
   const {
+    role,
     profile,
     notifications,
     notificationsLoading,
@@ -160,7 +163,7 @@ export default function NotificationsScreen() {
   }, [notifications]);
   const openNotification = (item: ApiNotification) => {
     markRead(item.id);
-    const destination = getNotificationRoute(item);
+    const destination = getNotificationRoute(item, role === 'teacher');
     if (destination && destination !== '/notifications') {
       router.push(destination);
     }
