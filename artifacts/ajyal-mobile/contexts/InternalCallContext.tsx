@@ -821,6 +821,47 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     return transportProvider;
   }, [notifyCallEnded]);
 
+  // Dedupe accepts: the native deep link, the in-app accept button and the
+  // notification action can all fire for the same call during a cold start.
+  // The server answers any second respond with CALL_EXPIRED ('انتهت مهلة الرد')
+  // even when the call is live, so a concurrent or repeat accept must be a
+  // silent no-op.
+  const acceptPromisesRef = useRef(new Map<string, Promise<InternalCallProvider>>());
+  const respondAcceptOnce = useCallback((currentCall: IncomingCall): Promise<InternalCallProvider> => {
+    const live = callRef.current;
+    if (live?.id === currentCall.id && live.status === 'active') {
+      return Promise.resolve(live.transportProvider ?? 'agora');
+    }
+    const inFlight = acceptPromisesRef.current.get(currentCall.id);
+    if (inFlight) return inFlight;
+    const promise = respondToCall(currentCall, true)
+      .finally(() => { acceptPromisesRef.current.delete(currentCall.id); });
+    acceptPromisesRef.current.set(currentCall.id, promise);
+    return promise;
+  }, [respondToCall]);
+
+  // After a failed accept, re-read the row before treating it as an error: a
+  // parallel accept may already have moved the call to connecting/connected.
+  const recoverActiveCall = useCallback(async (currentCall: IncomingCall): Promise<boolean> => {
+    if (!supabase || currentCall.id.startsWith('test-')) return false;
+    const { data } = await supabase
+      .from('internal_calls')
+      .select('*')
+      .eq('id', currentCall.id)
+      .maybeSingle();
+    const row = data as RemoteCallRow | null;
+    if (!row || remoteCallStatus(row) !== 'active') return false;
+    setCall((existing) => existing?.id === currentCall.id
+      ? {
+        ...existing,
+        status: 'active',
+        expiresAt: asString(row.expires_at) ?? existing.expiresAt,
+        maxEndsAt: asString(row.max_ends_at) ?? existing.maxEndsAt,
+      }
+      : existing);
+    return true;
+  }, []);
+
   const rememberNotification = useCallback((callId: string, notificationId: string) => {
     const ids = notificationIdsByCall.current.get(callId) ?? new Set<string>();
     ids.add(notificationId);
@@ -864,7 +905,10 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     if (parsedCall) rememberNotification(parsedCall.id, notificationId);
     applyCallPayload(data, status);
     if (parsedCall && (action === ACCEPT_CALL_ACTION || action === DECLINE_CALL_ACTION)) {
-      void respondToCall(parsedCall, action === ACCEPT_CALL_ACTION)
+      const response = action === ACCEPT_CALL_ACTION
+        ? respondAcceptOnce(parsedCall)
+        : respondToCall(parsedCall, false);
+      void response
         .then((provider) => {
           if (action === ACCEPT_CALL_ACTION) {
             setCall({ ...parsedCall, status: 'active', transportProvider: provider });
@@ -879,7 +923,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       void notifications.dismissNotificationAsync(notificationId).catch(() => undefined);
     }
     void notifications.clearLastNotificationResponseAsync().catch(() => undefined);
-  }, [applyCallPayload, dismissCallNotifications, rememberNotification, respondToCall]);
+  }, [applyCallPayload, dismissCallNotifications, rememberNotification, respondAcceptOnce, respondToCall]);
 
   useEffect(() => {
     if (!isAuthenticated || Platform.OS === 'web' || isExpoGo) return undefined;
@@ -998,6 +1042,11 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       ) {
         // The RPC normally prevents this row from being created. Keep the
         // current call visible if a stale/racing Realtime row still arrives.
+        return;
+      }
+      if (currentCall && currentCall.id === nextCall.id && currentCall.status === 'active' && parsed.status === 'ringing') {
+        // A refetch/Realtime echo can carry the pre-accept 'ringing' row after
+        // the call was already accepted; never move a live call back to ringing.
         return;
       }
       if (parsed.status === 'ended' || parsed.status === 'declined' || parsed.status === 'busy') {
@@ -1197,10 +1246,18 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
   const acceptCall = useCallback(async () => {
     const current = callRef.current;
     if (!current) return;
-    const transportProvider = await respondToCall(current, true);
-    void dismissCallNotifications(current.id);
-    setCall({ ...current, status: 'active', transportProvider });
-  }, [dismissCallNotifications, respondToCall]);
+    if (current.status === 'active') return;
+    try {
+      const transportProvider = await respondAcceptOnce(current);
+      void dismissCallNotifications(current.id);
+      setCall({ ...current, status: 'active', transportProvider });
+    } catch (error) {
+      // A repeat accept on a live call is rejected with CALL_EXPIRED
+      // ('انتهت مهلة الرد'); only surface an error when the call is truly dead.
+      if (await recoverActiveCall(current)) return;
+      throw error;
+    }
+  }, [dismissCallNotifications, recoverActiveCall, respondAcceptOnce]);
 
   const declineCall = useCallback(() => {
     const current = callRef.current;
@@ -1271,10 +1328,22 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
         setCall(current);
       }
       if (action === 'accept') {
-        const transportProvider = current.status === 'ringing'
-          ? await respondToCall(current, true)
-          : current.transportProvider ?? 'agora';
-        setCall({ ...current, status: 'active', transportProvider });
+        if (current.status === 'ringing') {
+          try {
+            const transportProvider = await respondAcceptOnce(current);
+            setCall({ ...current, status: 'active', transportProvider });
+          } catch (error) {
+            // The call may already be live through a parallel accept; keep it
+            // instead of ending it on the server's CALL_EXPIRED rejection.
+            if (await recoverActiveCall(current)) {
+              void dismissCallNotifications(callId);
+              return;
+            }
+            throw error;
+          }
+        } else {
+          setCall({ ...current, status: 'active', transportProvider: current.transportProvider ?? 'agora' });
+        }
         void dismissCallNotifications(callId);
         return;
       }
@@ -1304,7 +1373,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
         await endNativeCall(callId);
       }
     }
-  }, [dismissCallNotifications, notifyCallEnded, resolveNativeCall, respondToCall]);
+  }, [dismissCallNotifications, notifyCallEnded, recoverActiveCall, resolveNativeCall, respondAcceptOnce, respondToCall]);
 
   const handleNativeCallActionUrl = useCallback(async (url: string): Promise<void> => {
     if (Platform.OS !== 'android') return;
