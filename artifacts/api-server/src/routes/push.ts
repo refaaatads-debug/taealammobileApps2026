@@ -22,6 +22,7 @@ import { findNotificationImageUrl } from "../lib/notificationImage";
 import { buildAssignmentNotification, persistPlatformNotificationOnce } from "../lib/platformNotifications";
 import { getSupabaseRoles, readBearerToken, supabaseTable } from "../lib/supabaseAuth";
 import { buildChatPushNotification } from "../lib/pushOutbox";
+import { verifyCallActionToken } from "../lib/callActionToken";
 import { sendCallPushNotification } from "../lib/callPush";
 import { sendUserPushNotification } from "../lib/userPush";
 import {
@@ -520,5 +521,67 @@ router.post("/calls/:callId/accept", async (req, res): Promise<void> => {
 
   res.status(202).json(SendCallAcceptedResponse.parse({ callId: params.data.callId, delivered: false }));
 });
+
+// Native Android decline from the incoming-call screen, without opening the
+// app. Authorized by the per-call token embedded in the push payload, so no
+// user session is needed. Mirrors the decline branch of respond_internal_call
+// exactly (status, end_reason and timestamps), with the same 'ringing' guard:
+// a late or repeated decline is a no-op and can never disturb a live call.
+router.post("/calls/:callId/decline", async (req, res): Promise<void> => {
+  const callId = typeof req.params.callId === "string" ? req.params.callId.trim() : "";
+  const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+  if (!callId || !token || !verifyCallActionToken(callId, token)) {
+    res.status(403).json({ error: "Invalid call decline token" });
+    return;
+  }
+
+  let declinedRow: Record<string, unknown> | null = null;
+  try {
+    declinedRow = await db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('app.server_write', 'true', true)`);
+      const result = await tx.execute(sql`
+        update public.internal_calls
+        set status = 'rejected', end_reason = 'rejected_by_student', ended_at = now(), updated_at = now()
+        where id = ${callId} and status = 'ringing'
+        returning caller_id
+      `);
+      const rows = result as unknown as Array<Record<string, unknown>>;
+      return Array.isArray(rows) ? rows[0] ?? null : (rows as { rows?: Array<Record<string, unknown>> }).rows?.[0] ?? null;
+    });
+  } catch (error) {
+    req.log.warn({
+      reason: "native_decline_update_failed",
+      errorName: error instanceof Error ? error.name : "unknown",
+    }, "Native decline could not update the call row");
+    res.status(500).json({ error: "The call could not be declined" });
+    return;
+  }
+
+  if (!declinedRow) {
+    // Already accepted, declined, cancelled or expired: nothing to do.
+    res.status(202).json({ callId, declined: false });
+    return;
+  }
+
+  const callerId = typeof declinedRow.caller_id === "string" ? declinedRow.caller_id : "";
+  if (callerId) {
+    // Tell the caller immediately; do not make them wait for the ring timeout.
+    try {
+      await sendCallPushNotification({
+        eventKey: `internal-call:${callId}:ended`,
+        eventType: "call_ended",
+        payload: { callId, recipientId: callerId },
+      });
+    } catch (error) {
+      req.log.warn({
+        reason: "native_decline_caller_push_failed",
+        errorName: error instanceof Error ? error.name : "unknown",
+      }, "Call was declined, but the caller push could not be sent");
+    }
+  }
+
+  res.status(202).json({ callId, declined: true });
+});
+
 
 export default router;

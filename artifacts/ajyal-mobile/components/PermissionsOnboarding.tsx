@@ -7,6 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { useColors } from '@/hooks/useColors';
+import { canUseFullScreenIntent, isIgnoringBatteryOptimizations, openFullScreenIntentSettings } from 'ajyal-device-settings';
 
 type PermissionState = 'granted' | 'askable' | 'blocked' | 'unknown';
 type RowState = PermissionState | 'settings' | 'loading' | 'failed';
@@ -214,16 +215,20 @@ export default function PermissionsOnboarding() {
       key: 'calls',
       icon: 'phone-incoming',
       title: t('ظهور المكالمات على الشاشة', 'Calls on your screen'),
-      state: 'settings',
-      // Android 14+ full-screen-intent settings need a package-data intent that
-      // Expo cannot send; the store build's native module opens it directly.
-      onPress: () => void openAppSettings(),
+      state: canUseFullScreenIntent() === true ? 'granted' : 'settings',
+      // The native module opens the app's own full-screen-intent screen
+      // directly; the app details page is the fallback.
+      onPress: () => {
+        if (!openFullScreenIntentSettings()) {
+          void openAppSettings();
+        }
+      },
     },
     {
       key: 'battery',
       icon: 'battery-charging',
       title: t('البطارية بلا قيود', 'Unrestricted battery'),
-      state: 'settings',
+      state: isIgnoringBatteryOptimizations() === true ? 'granted' : 'settings',
       // Play policy bars the direct battery-exemption dialog for apps that can
       // use FCM (we do), so the app's own details page is the deepest link.
       onPress: () => void openAppSettings(),

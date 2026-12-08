@@ -13,7 +13,8 @@
       "buildNumber": "2",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "يحتاج التطبيق إلى الميكروفون لإجراء الجلسات التعليمية.",
-        "NSPhotoLibraryUsageDescription": "يستخدم التطبيق الصور فقط عند اختيار صورة لإرسالها كحل أو مرفق."
+        "NSPhotoLibraryUsageDescription": "يستخدم التطبيق الصور فقط عند اختيار صورة لإرسالها كحل أو مرفق.",
+        "ITSAppUsesNonExemptEncryption": false
       },
       "bitcode": false,
       "usesAppleSignIn": true

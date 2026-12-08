@@ -12,6 +12,7 @@ expo-env.d.ts
 # Native
 ios/
 android/
+!modules/**/android/
 *.orig.*
 *.jks
 *.p8

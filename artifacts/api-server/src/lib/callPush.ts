@@ -9,6 +9,7 @@ import {
   isExpoPushToken,
   sendExpoPushMessage,
 } from "./expoPush";
+import { signCallActionToken } from "./callActionToken";
 import { decodePushTokenBundle } from "./pushTokenBundle";
 
 export type CallPushEventType = "incoming_call" | "call_accepted" | "call_ended";
@@ -69,6 +70,9 @@ export async function sendCallPushNotification(event: CallPushEvent): Promise<bo
           roomId: asNonEmptyString(event.payload.roomId)
             ?? asNonEmptyString(event.payload.bookingId)
             ?? `call:${callId}`,
+          // Lets the native Android call screen decline without opening the
+          // app; empty when CALL_ACTION_SECRET is not configured.
+          declineToken: signCallActionToken(callId) ?? "",
         }
       : {}),
   };

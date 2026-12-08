@@ -9,18 +9,49 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
+import java.net.HttpURLConnection
+import java.net.URL
 
 class IncomingCallMessagingService : ExpoFirebaseMessagingService() {
   companion object {
     private const val CHANNEL_ID = "incoming-call-native-v3"
     private const val NOTIFICATION_BASE_ID = 7300
     private const val TAG = "IncomingCallService"
+    private const val API_BASE_URL = "https://api.ajyalalmaerifa.com"
+
+    /**
+     * Rejects the call server-side without opening the app. The decline token
+     * travels inside the incoming-call push payload and authorizes this one
+     * action for this one call. Result is delivered on the main thread.
+     */
+    fun declineCall(callId: String, declineToken: String, onResult: (Boolean) -> Unit) {
+      Thread {
+        val ok = runCatching {
+          val connection = (URL("$API_BASE_URL/api/calls/$callId/decline").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+          }
+          val body = org.json.JSONObject().put("token", declineToken).toString()
+          connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+          connection.responseCode in 200..299
+        }.getOrElse {
+          Log.w(TAG, "Native decline request failed", it)
+          false
+        }
+        Handler(Looper.getMainLooper()).post { onResult(ok) }
+      }.start()
+    }
   }
 
   override fun onMessageReceived(message: RemoteMessage) {
@@ -74,6 +105,7 @@ class IncomingCallMessagingService : ExpoFirebaseMessagingService() {
       putExtra("callerName", data["callerName"] ?: "مستخدم")
       putExtra("callerRole", data["callerRole"].orEmpty())
       putExtra("roomId", data["roomId"].orEmpty())
+      putExtra("declineToken", data["declineToken"].orEmpty())
     }
     val pendingIntent = PendingIntent.getActivity(
       this,

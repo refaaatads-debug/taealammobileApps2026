@@ -1,5 +1,6 @@
 package com.ajyalalmaerifa.app
 
+import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -8,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +30,8 @@ import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.PathParser
 
 class IncomingCallActivity : Activity() {
@@ -37,6 +41,7 @@ class IncomingCallActivity : Activity() {
     const val ACTION_CLOSE = "com.ajyalalmaerifa.app.CALL_CLOSE"
     private const val NOTIFICATION_BASE_ID = 7300
     private const val DEEP_LINK_ACTION = "call-action"
+    private const val REQ_RECORD_AUDIO = 4102
     private const val PHONE_PATH = "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"
     private const val PHONE_OFF_PATH = "M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"
 
@@ -54,6 +59,8 @@ class IncomingCallActivity : Activity() {
   }
 
   private var callId: String = ""
+  private var declineToken: String = ""
+  private var declineInFlight = false
   private val timeoutHandler = Handler(Looper.getMainLooper())
   private val timeoutRunnable = Runnable { closeWithoutAction() }
   private val closeReceiver = object : BroadcastReceiver() {
@@ -68,6 +75,7 @@ class IncomingCallActivity : Activity() {
     super.onCreate(savedInstanceState)
     prepareWindow()
     callId = intent.getStringExtra("callId").orEmpty()
+    declineToken = intent.getStringExtra("declineToken").orEmpty()
     registerCloseReceiver()
     timeoutHandler.postDelayed(timeoutRunnable, 60_000)
     render()
@@ -84,6 +92,7 @@ class IncomingCallActivity : Activity() {
     super.onNewIntent(intent)
     setIntent(intent)
     callId = intent.getStringExtra("callId").orEmpty()
+    declineToken = intent.getStringExtra("declineToken").orEmpty()
     render()
   }
 
@@ -258,8 +267,8 @@ class IncomingCallActivity : Activity() {
       "رفض المكالمة", red, roundBackground(Color.WHITE, 20, redBorder), listOf(PHONE_OFF_PATH, "M23 1 L1 23"),
     )
     accept.elevation = dp(6).toFloat()
-    decline.setOnClickListener { finishCall(ACTION_DECLINE) }
-    accept.setOnClickListener { finishCall(ACTION_ACCEPT) }
+    decline.setOnClickListener { declineCall() }
+    accept.setOnClickListener { acceptCall() }
     actions.addView(accept, LinearLayout.LayoutParams(0, dp(60), 1f).apply { marginStart = dp(7); marginEnd = dp(7) })
     actions.addView(decline, LinearLayout.LayoutParams(0, dp(60), 1f).apply { marginStart = dp(7); marginEnd = dp(7) })
     root.addView(
@@ -302,7 +311,7 @@ class IncomingCallActivity : Activity() {
     }
   }
 
-  private fun finishCall(action: String) {
+  private fun openAppWithAction(action: String) {
     timeoutHandler.removeCallbacks(timeoutRunnable)
     getSystemService(NotificationManager::class.java).cancel(notificationId(callId))
     sendBroadcast(Intent(ACTION_CLOSE).setPackage(packageName).putExtra("callId", callId))
@@ -316,6 +325,50 @@ class IncomingCallActivity : Activity() {
       addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     })
     finishAndRemoveTask()
+  }
+
+  private fun acceptCall() {
+    // Ask for the mic here, on the call screen, so a cold-start accept never
+    // stalls inside the app on the system permission dialog (the server keeps
+    // counting the accept window while the dialog waits).
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+      == PackageManager.PERMISSION_GRANTED
+    ) {
+      openAppWithAction(ACTION_ACCEPT)
+    } else {
+      ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+    }
+  }
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode != REQ_RECORD_AUDIO) return
+    // Either way the app opens: a grant lets the join proceed at full speed,
+    // a denial surfaces the app's own microphone error instead of a dead call.
+    openAppWithAction(ACTION_ACCEPT)
+  }
+
+  private fun declineCall() {
+    if (declineInFlight) return
+    declineInFlight = true
+    timeoutHandler.removeCallbacks(timeoutRunnable)
+    if (declineToken.isBlank()) {
+      // Payloads from before the decline endpoint existed carry no token; keep
+      // the old app-open path so the rejection always reaches the server.
+      openAppWithAction(ACTION_DECLINE)
+      return
+    }
+    // Keep the screen up for the request so the fallback below can still open
+    // the app from the foreground if the network call fails.
+    IncomingCallMessagingService.declineCall(callId, declineToken) { ok ->
+      if (ok) {
+        getSystemService(NotificationManager::class.java).cancel(notificationId(callId))
+        sendBroadcast(Intent(ACTION_CLOSE).setPackage(packageName).putExtra("callId", callId))
+        finishAndRemoveTask()
+      } else {
+        openAppWithAction(ACTION_DECLINE)
+      }
+    }
   }
 
   private fun closeWithoutAction() {
