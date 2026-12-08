@@ -25,14 +25,6 @@ async function openAppSettings(): Promise<void> {
   await Linking.openSettings().catch(() => undefined);
 }
 
-async function openSystemSetting(action: string): Promise<void> {
-  try {
-    await Linking.sendIntent(action);
-  } catch {
-    await openAppSettings();
-  }
-}
-
 export default function NotificationTestScreen() {
   const colors = useColors();
   const { t, direction } = useAppPreferences();
@@ -165,7 +157,9 @@ export default function NotificationTestScreen() {
       title: t('تحسين البطارية', 'Battery optimization'),
       state: 'action',
       actionLabel: t('فتح الإعدادات', 'Open settings'),
-      onAction: () => void openSystemSetting('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS'),
+      // The battery-optimization screen is a global list; open the app's own
+      // details page instead so there is nothing to search through.
+      onAction: () => void openAppSettings(),
     },
     {
       key: 'autostart',

@@ -9,7 +9,7 @@ export default function PermissionsScreen() {
   return (
     <Screen scroll={false}>
       <Header title={t('الأذونات', 'Permissions')} onBack={() => router.back()} />
-      <PermissionsOnboarding includeNotifications={false} />
+      <PermissionsOnboarding />
     </Screen>
   );
 }
