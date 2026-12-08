@@ -33,6 +33,11 @@ import android.widget.TextView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.PathParser
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
 
 class IncomingCallActivity : Activity() {
   companion object {
@@ -61,6 +66,8 @@ class IncomingCallActivity : Activity() {
   private var callId: String = ""
   private var declineToken: String = ""
   private var declineInFlight = false
+  private var announcedCallId: String? = null
+  private var callAnnouncer: TextToSpeech? = null
   private val timeoutHandler = Handler(Looper.getMainLooper())
   private val timeoutRunnable = Runnable { closeWithoutAction() }
   private val closeReceiver = object : BroadcastReceiver() {
@@ -79,9 +86,13 @@ class IncomingCallActivity : Activity() {
     registerCloseReceiver()
     timeoutHandler.postDelayed(timeoutRunnable, 60_000)
     render()
+    announceCaller()
   }
 
   override fun onDestroy() {
+    callAnnouncer?.stop()
+    callAnnouncer?.shutdown()
+    callAnnouncer = null
     pulseAnimators.forEach { it.cancel() }
     timeoutHandler.removeCallbacks(timeoutRunnable)
     unregisterReceiver(closeReceiver)
@@ -94,6 +105,7 @@ class IncomingCallActivity : Activity() {
     callId = intent.getStringExtra("callId").orEmpty()
     declineToken = intent.getStringExtra("declineToken").orEmpty()
     render()
+    announceCaller()
   }
 
   private fun prepareWindow() {
@@ -112,6 +124,58 @@ class IncomingCallActivity : Activity() {
   }
 
   private val pulseAnimators = mutableListOf<ValueAnimator>()
+
+  // Speaks the caller's name once per call while the device rings, so the
+  // callee knows who is calling without looking at the screen. Runs on the
+  // ringtone usage and asks for a transient duck focus, so the ringtone drops
+  // under the announcement and comes back after it.
+  private fun announceCaller() {
+    if (callId.isBlank() || announcedCallId == callId) return
+    announcedCallId = callId
+    val name = intent.getStringExtra("callerName").orEmpty().trim()
+    if (name.isEmpty() || name == "مستخدم") return
+    var tts: TextToSpeech? = null
+    tts = TextToSpeech(this) { status ->
+      val engine = tts
+      if (status != TextToSpeech.SUCCESS || engine == null) {
+        tts?.shutdown()
+        return@TextToSpeech
+      }
+      val arabic = Locale("ar", "SA")
+      val availability = engine.isLanguageAvailable(arabic)
+      if (availability == TextToSpeech.LANG_MISSING_DATA || availability == TextToSpeech.LANG_NOT_SUPPORTED) {
+        engine.shutdown()
+        return@TextToSpeech
+      }
+      engine.language = arabic
+      engine.setSpeechRate(0.88f)
+      val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      audioManager.requestAudioFocus(
+        null,
+        AudioManager.STREAM_RING,
+        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+      )
+      engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+        private fun release() {
+          audioManager.abandonAudioFocus(null)
+          engine.shutdown()
+        }
+        override fun onStart(utteranceId: String?) {}
+        override fun onDone(utteranceId: String?) = release()
+        override fun onError(utteranceId: String?) = release()
+      })
+      engine.setAudioAttributes(
+        AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+          .build(),
+      )
+      val params = Bundle()
+      params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "incoming-call-announce")
+      engine.speak("$name يتصل بك", TextToSpeech.QUEUE_FLUSH, params)
+    }
+    callAnnouncer = tts
+  }
 
   private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
