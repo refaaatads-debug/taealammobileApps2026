@@ -18,6 +18,9 @@ const GREEN = '#16C260';
 const GLASS = 'rgba(255,255,255,0.16)';
 const GLASS_ON = 'rgba(255,255,255,0.92)';
 const BLUE_ON = '#025A9C';
+// How long a terminal call card (declined / busy / ended / time_limit) stays
+// on screen before it dismisses itself. The إغلاق button remains for sooner.
+const TERMINAL_CARD_MS = 4500;
 
 type RoundButtonProps = {
   testID: string;
@@ -117,6 +120,15 @@ export function IncomingCallOverlay() {
   const insets = useSafeAreaInsets();
   const { call, acceptCall, declineCall, endCall, clearCall, muted, toggleMute, speakerEnabled, toggleSpeaker, callConnectionState, callError, callSecondsRemaining, retryCallAudio } = useInternalCall();
   const pathname = usePathname();
+
+  // Terminal cards (remote decline, busy, ended, time_limit) must never sit
+  // on top of the home screen: they dismiss themselves after a few seconds.
+  const terminalCallId = call && call.status !== 'ringing' && call.status !== 'active' ? call.id : null;
+  React.useEffect(() => {
+    if (!terminalCallId) return;
+    const timer = setTimeout(() => clearCall(), TERMINAL_CARD_MS);
+    return () => clearTimeout(timer);
+  }, [terminalCallId, clearCall]);
 
   if (!call || (call.status === 'active' && pathname.endsWith('/live-session'))) return null;
 

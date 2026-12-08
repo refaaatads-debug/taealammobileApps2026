@@ -1265,7 +1265,9 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     if (!current) return;
     void respondToCall(current, false).catch(() => undefined);
     void dismissCallNotifications(current.id);
-    setCall({ ...current, status: 'declined' });
+    // The local user declined on purpose: clear the call instead of showing
+    // them a 'تم رفض المكالمة' card about their own action.
+    setCall(null);
   }, [dismissCallNotifications, respondToCall]);
 
   const endCall = useCallback(async () => {
@@ -1350,7 +1352,9 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       }
       if (current.status === 'ringing') {
         await respondToCall(current, false);
-        setCall({ ...current, status: 'declined' });
+        // Same as an in-app decline: the local user ended it, so no
+        // rejection card lingers over the home screen.
+        setCall(null);
       } else if (current.status === 'active' || action === 'end') {
         if (supabase && !current.id.startsWith('test-')) {
           const { error } = await supabase.rpc('end_internal_call', {
