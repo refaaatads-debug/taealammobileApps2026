@@ -85,6 +85,7 @@ type InternalCallContextValue = {
   clearCall: () => void;
   muted: boolean;
   callConnectionState: 'idle' | 'connecting' | 'connected' | 'failed';
+  retryCallAudio: () => void;
   toggleMute: () => void;
   speakerEnabled: boolean;
   toggleSpeaker: () => void;
@@ -1520,12 +1521,13 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     clearCall,
     muted: callAudio.muted,
     callConnectionState: callAudio.connectionState,
+    retryCallAudio: () => { void callAudio.start(); },
     toggleMute: callAudio.toggleMute,
     speakerEnabled: callAudio.speakerEnabled,
     toggleSpeaker: callAudio.toggleSpeaker,
     callError: callAudio.error,
     callSecondsRemaining,
-  }), [acceptCall, call, callAudio.connectionState, callAudio.error, callAudio.muted, callAudio.speakerEnabled, callAudio.toggleMute, callAudio.toggleSpeaker, callSecondsRemaining, clearCall, declineCall, endCall, endOutgoingCall, startIncomingCall, startOutgoingCall, testIncomingCall]);
+  }), [acceptCall, call, callAudio.connectionState, callAudio.error, callAudio.muted, callAudio.speakerEnabled, callAudio.start, callAudio.toggleMute, callAudio.toggleSpeaker, callSecondsRemaining, clearCall, declineCall, endCall, endOutgoingCall, startIncomingCall, startOutgoingCall, testIncomingCall]);
 
   const bannerRoute = foregroundNotification ? routeForNotification(foregroundNotification.data, accountRole === 'teacher') : null;
   return (

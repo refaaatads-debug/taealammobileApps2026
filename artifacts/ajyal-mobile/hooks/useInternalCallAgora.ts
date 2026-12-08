@@ -26,6 +26,10 @@ type AgoraEngine = {
 
 type ConnectionState = 'idle' | 'connecting' | 'connected' | 'failed';
 
+// If Agora never confirms the join within this window, fail loudly instead of
+// showing "creating the audio connection" forever.
+const JOIN_TIMEOUT_MS = 20000;
+
 export function useInternalCallAgora({
   call,
   userId,
@@ -46,6 +50,14 @@ export function useInternalCallAgora({
   const [muted, setMuted] = useState(false);
   const [speakerEnabled, setSpeakerEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const joinTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearJoinTimeout = () => {
+    if (joinTimeoutRef.current) {
+      clearTimeout(joinTimeoutRef.current);
+      joinTimeoutRef.current = null;
+    }
+  };
 
   const fetchTransport = useCallback(async () => {
     if (!supabase || !callId || !userId) throw new Error('خدمة المكالمات غير متاحة.');
@@ -59,6 +71,7 @@ export function useInternalCallAgora({
   const markConnected = useCallback(() => {
     if (connectedRef.current || !callId || !supabase) return;
     connectedRef.current = true;
+    clearJoinTimeout();
     setConnectionState('connected');
     void supabase.rpc('mark_internal_call_connected', { p_call_id: callId }).then(({ error: rpcError }) => {
       if (rpcError) console.warn('تعذر تحديث حالة اتصال المكالمة:', rpcError.message);
@@ -66,6 +79,7 @@ export function useInternalCallAgora({
   }, [callId]);
 
   const stop = useCallback(async () => {
+    clearJoinTimeout();
     generationRef.current += 1;
     startedRef.current = false;
     connectedRef.current = false;
@@ -93,6 +107,15 @@ export function useInternalCallAgora({
     connectedRef.current = false;
     setConnectionState('connecting');
     setError(null);
+    clearJoinTimeout();
+    joinTimeoutRef.current = setTimeout(() => {
+      joinTimeoutRef.current = null;
+      if (generation !== generationRef.current || connectedRef.current) return;
+      void stop().then(() => {
+        setConnectionState('failed');
+        setError('تعذر إنشاء الاتصال الصوتي. تحقق من الاتصال بالإنترنت ثم حاول مرة أخرى.');
+      });
+    }, JOIN_TIMEOUT_MS);
     try {
       const transport = await fetchTransport();
       if (generation !== generationRef.current) return;

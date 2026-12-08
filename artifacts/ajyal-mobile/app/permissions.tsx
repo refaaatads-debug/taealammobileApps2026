@@ -7,7 +7,7 @@ import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 export default function PermissionsScreen() {
   const { t } = useAppPreferences();
   return (
-    <Screen scroll={false}>
+    <Screen>
       <Header title={t('الأذونات', 'Permissions')} onBack={() => router.back()} />
       <PermissionsOnboarding />
     </Screen>

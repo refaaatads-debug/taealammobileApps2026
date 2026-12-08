@@ -115,7 +115,7 @@ function PulseRing({ delay, active }: { delay: number; active: boolean }) {
 export function IncomingCallOverlay() {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
-  const { call, acceptCall, declineCall, endCall, clearCall, muted, toggleMute, speakerEnabled, toggleSpeaker, callConnectionState, callError, callSecondsRemaining } = useInternalCall();
+  const { call, acceptCall, declineCall, endCall, clearCall, muted, toggleMute, speakerEnabled, toggleSpeaker, callConnectionState, callError, callSecondsRemaining, retryCallAudio } = useInternalCall();
   const pathname = usePathname();
 
   if (!call || (call.status === 'active' && pathname.endsWith('/live-session'))) return null;
@@ -179,6 +179,15 @@ export function IncomingCallOverlay() {
         <View style={styles.middle}>
           <Text style={styles.status} testID="call-status">{statusText}</Text>
           {callError ? <Text style={styles.error}>{callError}</Text> : null}
+          {isActive && callConnectionState === 'failed' ? (
+            <Pressable
+              testID="retry-call-audio"
+              onPress={() => retryCallAudio()}
+              style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
+            >
+              <Text style={styles.retryText}>إعادة المحاولة</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {isRinging && !isCaller ? (
@@ -235,6 +244,8 @@ const styles = StyleSheet.create({
   middle: { flex: 1, alignItems: 'center', paddingTop: 28, paddingHorizontal: 28 },
   status: { color: 'rgba(255,255,255,0.88)', fontSize: 19, fontFamily: 'Inter_400Regular', textAlign: 'center', writingDirection: 'rtl' },
   error: { marginTop: 16, color: '#FFD3DB', fontSize: 13, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'rtl' },
+  retry: { marginTop: 14, height: 40, paddingHorizontal: 24, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  retryText: { color: '#FFFFFF', fontSize: 15, fontFamily: 'Inter_600SemiBold', writingDirection: 'rtl' },
   row: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-around', alignSelf: 'stretch', paddingHorizontal: 24 },
   buttonSlot: { width: 96, alignItems: 'center' },
   round: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },

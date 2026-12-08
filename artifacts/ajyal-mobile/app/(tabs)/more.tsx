@@ -27,11 +27,7 @@ const commonItems: MenuItem[] = [
 
 const notificationItems: MenuItem[] = [
   { icon: 'bell', title: 'الإشعارات', body: 'كل إشعاراتك مرتبة حسب النوع', route: '/notifications', tone: 'gold' },
-];
-
-const permissionsItems: MenuItem[] = [
-  { icon: 'shield', title: 'أذونات التطبيق', body: 'ظهور المكالمات على الشاشة والبطارية بلا قيود', route: '/permissions', tone: 'navy' },
-    { icon: 'bell', title: 'اختبار الإشعارات', body: 'حالة الإشعارات على جهازك وإرسال إشعار تجريبي', route: '/notification-test', tone: 'gold' },
+  { icon: 'shield', title: 'أذونات التطبيق', body: 'حالة الأذونات والإشعارات على جهازك', route: '/permissions', tone: 'navy' },
 ];
 
 const studentItems: MenuItem[] = [
@@ -57,6 +53,8 @@ const menuTranslations: Record<string, string> = {
   'شارك رأيك وراجع ملاحظات الجلسات': 'Share feedback and review session notes',
   'الإشعارات': 'Notifications',
   'كل إشعاراتك مرتبة حسب النوع': 'All your notifications, organized by type',
+  'أذونات التطبيق': 'App permissions',
+  'حالة الأذونات والإشعارات على جهازك': 'Permission and notification status on your device',
   'مركز المساعدة': 'Help center',
   'اسأل عن دروسك وواجباتك وتقدمك': 'Ask about your lessons, homework, and progress',
   'تواصل مع الفريق': 'Contact the team',
@@ -179,9 +177,7 @@ export default function MoreScreen() {
         <ToolSection title={t('مساحة التعلّم', 'Learning space')} subtitle={t('كل ما يساعدك على التقدم في دروسك', 'Everything that helps you move forward')} icon="book-open" items={items} onPress={openItem} balanceSummary={balanceSummary} />
       ) : null}
 
-      <ToolSection title={t('الإشعارات', 'Notifications')} subtitle={t('تابع المستجدات مرتبة حسب نوعها', 'Stay up to date with organized notifications')} icon="bell" items={notificationItems} onPress={openItem} />
-
-      <ToolSection title={t('الأذونات', 'Permissions')} subtitle={t('المكالمات على الشاشة والبطارية', 'Calls on screen and battery')} icon="shield" items={permissionsItems} onPress={openItem} />
+      <ToolSection title={t('الإشعارات والأذونات', 'Notifications & permissions')} subtitle={t('تابع المستجدات وراجع حالة جهازك', 'Stay up to date and review your device status')} icon="bell" items={notificationItems} onPress={openItem} />
 
       <ToolSection title={t('الحساب والمنصة', 'Account & platform')} subtitle={t('إدارة حسابك ومتابعة كل جديد', 'Manage your account and stay up to date')} icon="settings" items={commonItems} onPress={openItem} />
 
