@@ -82,6 +82,14 @@ export default function PermissionsOnboarding({ onDone, includeNotifications = t
       onPress: () => void openSystemSetting('android.settings.action.MANAGE_OVERLAY_PERMISSION'),
     },
     {
+      key: 'files',
+      icon: 'folder',
+      title: t('الملفات والوسائط', 'Files and media'),
+      body: t('لإرسال الصور والملفات في المحادثات والواجبات. على أندرويد الحديث يتم الاختيار عبر منتقي النظام مباشرة.', 'To send photos and files in chats and assignments. On modern Android, picking uses the system picker directly.'),
+      action: t('فتح إعدادات التطبيق', 'Open app settings'),
+      onPress: () => void Linking.openSettings().catch(() => undefined),
+    },
+    {
       key: 'battery',
       icon: 'battery-charging',
       title: t('البطارية بلا قيود', 'Unrestricted battery'),

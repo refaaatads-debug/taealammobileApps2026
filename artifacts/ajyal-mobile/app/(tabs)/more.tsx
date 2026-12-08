@@ -31,6 +31,7 @@ const notificationItems: MenuItem[] = [
 
 const permissionsItems: MenuItem[] = [
   { icon: 'shield', title: 'أذونات التطبيق', body: 'ظهور المكالمات على الشاشة والبطارية بلا قيود', route: '/permissions', tone: 'navy' },
+    { icon: 'bell', title: 'اختبار الإشعارات', body: 'حالة الإشعارات على جهازك وإرسال إشعار تجريبي', route: '/notification-test', tone: 'gold' },
 ];
 
 const studentItems: MenuItem[] = [
