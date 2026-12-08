@@ -3,6 +3,7 @@ import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from '
 import { Feather } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
+import * as ImagePicker from 'expo-image-picker';
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { useColors } from '@/hooks/useColors';
@@ -47,6 +48,7 @@ export default function PermissionsOnboarding() {
   const rtl = direction === 'rtl';
   const [notificationsState, setNotificationsState] = useState<PermissionState>('unknown');
   const [micState, setMicState] = useState<PermissionState>('unknown');
+  const [filesState, setFilesState] = useState<PermissionState>('unknown');
   const [channelsOk, setChannelsOk] = useState<boolean | null>(null);
   const [deviceState, setDeviceState] = useState<'loading' | 'ok' | 'failed'>('loading');
   const [testState, setTestState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
@@ -61,6 +63,12 @@ export default function PermissionsOnboarding() {
     try {
       const mic = await getRecordingPermissionsAsync();
       setMicState(mic.granted ? 'granted' : mic.canAskAgain === false ? 'blocked' : 'askable');
+    } catch {
+      // Keep the row usable if the status cannot be read.
+    }
+    try {
+      const files = await ImagePicker.getMediaLibraryPermissionsAsync();
+      setFilesState(files.granted ? 'granted' : files.canAskAgain === false ? 'blocked' : 'askable');
     } catch {
       // Keep the row usable if the status cannot be read.
     }
@@ -118,6 +126,16 @@ export default function PermissionsOnboarding() {
     try {
       const result = await requestRecordingPermissionsAsync();
       setMicState(result.granted ? 'granted' : result.canAskAgain === false ? 'blocked' : 'askable');
+      if (!result.granted && result.canAskAgain === false) await openAppSettings();
+    } catch {
+      await openAppSettings();
+    }
+  }, []);
+
+  const askFiles = useCallback(async () => {
+    try {
+      const result = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      setFilesState(result.granted ? 'granted' : result.canAskAgain === false ? 'blocked' : 'askable');
       if (!result.granted && result.canAskAgain === false) await openAppSettings();
     } catch {
       await openAppSettings();
@@ -228,10 +246,18 @@ export default function PermissionsOnboarding() {
       key: 'files',
       icon: 'folder',
       title: t('الملفات والوسائط', 'Files and media'),
-      state: 'settings',
-      onPress: () => void openAppSettings(),
+      state: filesState,
+      onPress: () => {
+        if (filesState === 'blocked') void openAppSettings();
+        else void askFiles();
+      },
     },
   ];
+
+  // Device registration is a diagnostics row: it only appears while checking
+  // or when registration failed (with retry). A healthy registration stays
+  // invisible per his call.
+  const visibleRows = rows.filter((row) => row.key !== 'device' || row.state !== 'granted');
 
   const renderState = (row: Row) => {
     if (row.state === 'granted') {
@@ -265,7 +291,7 @@ export default function PermissionsOnboarding() {
         {t('حالة الأذونات على جهازك', 'Permission status on your device')}
       </Text>
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        {rows.map((row, index) => (
+        {visibleRows.map((row, index) => (
           <View
             key={row.key}
             style={[
