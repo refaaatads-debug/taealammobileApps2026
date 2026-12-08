@@ -1,6 +1,9 @@
+const fs = require("node:fs");
+const path = require("node:path");
 const {
   IOSConfig,
   withAppDelegate,
+  withDangerousMod,
   withEntitlementsPlist,
   withInfoPlist,
   withXcodeProject,
@@ -10,6 +13,53 @@ const CALLKEEP_HEADER_PATH =
   '"$(SRCROOT)/../node_modules/react-native-callkeep/ios/RNCallKeep"';
 const VOIP_HEADER_PATH =
   '"$(SRCROOT)/../node_modules/react-native-voip-push-notification/ios/RNVoipPushNotification"';
+
+// RNCallKeep and RNVoipPushNotification are Objective-C pods that do not build
+// as Clang modules in the pinned versions, so Swift cannot `import` them
+// ("no such module 'RNCallKeep'"). They are exposed through the app's
+// Objective-C bridging header instead.
+const BRIDGING_HEADER_IMPORTS = [
+  '#import "RNCallKeep.h"',
+  '#import "RNVoipPushNotificationManager.h"',
+];
+
+function patchBridgingHeader(contents) {
+  let next = contents ?? "";
+  if (next.length > 0 && !next.endsWith("\n")) next += "\n";
+  for (const line of BRIDGING_HEADER_IMPORTS) {
+    if (!next.includes(line)) next += `${line}\n`;
+  }
+  return next;
+}
+
+function withBridgingHeader(config) {
+  return withDangerousMod(config, [
+    "ios",
+    async (modConfig) => {
+      const { platformProjectRoot, projectName } = modConfig.modRequest;
+      const headerPath = path.join(
+        platformProjectRoot,
+        projectName,
+        `${projectName}-Bridging-Header.h`,
+      );
+      const existing = fs.existsSync(headerPath) ? fs.readFileSync(headerPath, "utf8") : "";
+      fs.mkdirSync(path.dirname(headerPath), { recursive: true });
+      fs.writeFileSync(headerPath, patchBridgingHeader(existing));
+      return modConfig;
+    },
+  ]);
+}
+
+function ensureBridgingHeaderSetting(project, value) {
+  const configurations = project.pbxXCBuildConfigurationSection();
+  for (const [key, configuration] of Object.entries(configurations)) {
+    if (key.endsWith("_comment")) continue;
+    const settings = configuration.buildSettings;
+    const productName = String(settings?.PRODUCT_NAME ?? "").replace(/^"(.*)"$/, "$1");
+    if (!settings || productName !== project.productName) continue;
+    if (!settings.SWIFT_OBJC_BRIDGING_HEADER) settings.SWIFT_OBJC_BRIDGING_HEADER = value;
+  }
+}
 
 function addHeaderSearchPath(project, value) {
   const configurations = project.pbxXCBuildConfigurationSection();
@@ -25,20 +75,16 @@ function addHeaderSearchPath(project, value) {
   }
 }
 
-function withPushKitAppDelegate(config) {
-  return withAppDelegate(config, (modConfig) => {
-    const { modResults } = modConfig;
-    if (modResults.language !== "swift") {
-      throw new Error("Ajyal native calls require an Expo Swift AppDelegate");
-    }
-    let contents = modResults.contents;
+function patchAppDelegateSource(source) {
+  {
+    let contents = source;
     if (!contents.includes("class AppDelegate: ExpoAppDelegate")) {
       throw new Error("Unable to find ExpoAppDelegate in AppDelegate.swift");
     }
     if (!contents.includes("import PushKit")) {
       contents = contents.replace(
         "import React\n",
-        "import React\nimport PushKit\nimport RNCallKeep\nimport RNVoipPushNotification\n",
+        "import React\nimport PushKit\n",
       );
     }
     contents = contents.replace(
@@ -124,7 +170,17 @@ function withPushKitAppDelegate(config) {
 class ReactNativeDelegate`,
       );
     }
-    modResults.contents = contents;
+    return contents;
+  }
+}
+
+function withPushKitAppDelegate(config) {
+  return withAppDelegate(config, (modConfig) => {
+    const { modResults } = modConfig;
+    if (modResults.language !== "swift") {
+      throw new Error("Ajyal native calls require an Expo Swift AppDelegate");
+    }
+    modResults.contents = patchAppDelegateSource(modResults.contents);
     return modConfig;
   });
 }
@@ -139,6 +195,8 @@ function withCallKitProject(config) {
     project.addFramework("CallKit.framework", { target: target.uuid });
     addHeaderSearchPath(project, CALLKEEP_HEADER_PATH);
     addHeaderSearchPath(project, VOIP_HEADER_PATH);
+    const appName = modConfig.modRequest.projectName;
+    ensureBridgingHeaderSetting(project, `"${appName}/${appName}-Bridging-Header.h"`);
     return modConfig;
   });
 }
@@ -163,5 +221,8 @@ module.exports = function withAjyalNativeCalls(config) {
       voipEnvironment === "sandbox" ? "development" : "production";
     return modConfig;
   });
-  return withCallKitProject(withPushKitAppDelegate(config));
+  return withBridgingHeader(withCallKitProject(withPushKitAppDelegate(config)));
 };
+
+module.exports.patchAppDelegateSource = patchAppDelegateSource;
+module.exports.patchBridgingHeader = patchBridgingHeader;

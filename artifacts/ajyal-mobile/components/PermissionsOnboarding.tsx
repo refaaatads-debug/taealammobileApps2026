@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { useColors } from '@/hooks/useColors';
-import { canUseFullScreenIntent, isIgnoringBatteryOptimizations, openFullScreenIntentSettings } from 'ajyal-device-settings';
+import { canUseFullScreenIntent, isIgnoringBatteryOptimizations, openFullScreenIntentSettings } from '../modules/ajyal-device-settings/src';
 
 type PermissionState = 'granted' | 'askable' | 'blocked' | 'unknown';
 type RowState = PermissionState | 'settings' | 'loading' | 'failed';
