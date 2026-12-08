@@ -1,0 +1,108 @@
+name: ios-sim-video
+# Builds the Ajyal app for the iOS Simulator, records the demo flow, tests the tab bar.
+# Repo is public. The demo password is fetched ONCE at runtime from a single-use URL (input),
+# masked, written to a temp file, never printed. Fetch happens only right before typing it.
+on:
+  workflow_dispatch:
+    inputs:
+      password_url:
+        description: Single-use HTTPS URL that returns the demo password as plain text
+        required: true
+      supabase_publishable_key:
+        description: EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY (publishable key only)
+        required: true
+
+jobs:
+  sim:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      APP_DIR: artifacts/ajyal-mobile
+      EXPO_PUBLIC_API_DOMAIN: api.ajyalalmaerifa.com
+      EXPO_PUBLIC_DOMAIN: api.ajyalalmaerifa.com
+      EXPO_PUBLIC_SUPABASE_URL: https://ajyalalmaerifa.com
+      EXPO_PUBLIC_APNS_ENV: production
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase_publishable_key }}
+      DEMO_EMAIL: sanadalmalki205@gmail.com
+      PASSWORD_URL: ${{ inputs.password_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f3c486d
+          path: src
+      - name: Fetch the driver script from this branch
+        uses: actions/checkout@v4
+        with:
+          path: ci
+          sparse-checkout: .github/ci
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install deps
+        working-directory: src
+        run: pnpm install --no-frozen-lockfile --filter "@workspace/ajyal-mobile..."
+      - name: Prebuild iOS
+        working-directory: src/${{ env.APP_DIR }}
+        run: |
+          npx expo prebuild --platform ios --clean --no-install
+          cd ios && pod install
+      - name: Build for simulator (Release, JS embedded)
+        working-directory: src/${{ env.APP_DIR }}/ios
+        run: |
+          WS=$(ls -d *.xcworkspace | head -1); SCHEME="${WS%.xcworkspace}"
+          set -o pipefail
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ../build ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO build | tee ../../../../xcodebuild.log | tail -n 40
+          APP=$(find ../build/Build/Products -name '*.app' -maxdepth 3 | head -1)
+          echo "APP_PATH=$PWD/$APP" >> "$GITHUB_ENV"
+      - name: Install idb
+        run: |
+          brew tap facebook/fb
+          brew install idb-companion
+          pip install fb-idb
+      - name: Boot simulator
+        run: |
+          mkdir -p out
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-7]( Pro)? \(" | head -1 | grep -oE '[0-9A-F-]{36}')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl list runtimes | grep -i ios > out/runtime.txt
+          xcrun simctl install "$UDID" "$APP_PATH"
+          BID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")
+          echo "BUNDLE_ID=$BID" >> "$GITHUB_ENV"
+      - name: Record and drive the demo flow
+        continue-on-error: true
+        run: |
+          # single-use fetch, as late as possible
+          curl -fsS --max-time 30 "$PASSWORD_URL" | tr -d '\r\n' > /tmp/demo_pw
+          echo "::add-mask::$(cat /tmp/demo_pw)"
+          [ -s /tmp/demo_pw ] || echo "WARNING: password fetch returned empty"
+          export DEMO_PASSWORD_FILE=/tmp/demo_pw
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force out/ajyal-demo.mp4 &
+          REC=$!
+          sleep 3
+          python ci/.github/ci/sim_drive.py || echo "driver failed"
+          sleep 2
+          kill -INT $REC || true
+          sleep 5
+      - name: Collect logs
+        if: always()
+        run: |
+          cp xcodebuild.log out/ 2>/dev/null || true
+          rm -f /tmp/demo_pw
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process == "ajyalalmaerifa" OR eventMessage CONTAINS "hit-test" OR eventMessage CONTAINS "UITouch"' > out/simulator-log.txt 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ajyal-sim-demo
+          path: out/
+          retention-days: 1
