@@ -8,10 +8,11 @@ import { noteNetworkSuccess } from "./networkStatus";
 import { createResilientFetch } from "./resilientFetch";
 
 // Any successful API response proves the network works; clear the offline
-// banner immediately instead of waiting for the next health probe. Requests
-// reuse connections; a fresh connection is only forced after a failure (see
-// resilientFetch for the half-open socket reasoning).
-const fetchMarkingOnline = createResilientFetch((input: any, init?: any) => fetch(input, init), { onSuccess: noteNetworkSuccess }) as typeof fetch;
+// banner immediately instead of waiting for the next health probe. Keep-alive
+// reuse was rolled back (alwaysFresh): devices hung on half-open pooled
+// sockets after idle periods, leaving whole data sections on a spinner. Every
+// request again sends Connection: close, the pre-OTA behavior.
+const fetchMarkingOnline = createResilientFetch((input: any, init?: any) => fetch(input, init), { onSuccess: noteNetworkSuccess, alwaysFresh: true }) as typeof fetch;
 
 export const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "https://ajyalalmaerifa.com";
 export const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

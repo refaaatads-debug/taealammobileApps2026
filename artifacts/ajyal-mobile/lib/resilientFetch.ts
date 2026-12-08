@@ -16,6 +16,8 @@ export type ResilientFetchOptions = {
   freshWindowMs?: number;
   now?: () => number;
   onSuccess?: () => void;
+  /** Always send Connection: close (the pre-OTA behavior). */
+  alwaysFresh?: boolean;
 };
 
 type FetchLike = (input: any, init?: any) => Promise<any>;
@@ -69,7 +71,7 @@ export function createResilientFetch(baseFetch: FetchLike, options: ResilientFet
 
   return async function resilientFetch(input: any, init?: any): Promise<any> {
     const safe = ['GET', 'HEAD'].includes(requestMethod(input, init));
-    const useFresh = now() < freshUntil;
+    const useFresh = options.alwaysFresh === true || now() < freshUntil;
     const first = useFresh ? withFreshConnection(init) : init;
     try {
       const response = await attempt(input, first, safe);
