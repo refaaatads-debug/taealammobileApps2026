@@ -2055,7 +2055,7 @@ export default function MessagesScreen() {
     <Screen contentStyle={{ paddingHorizontal: 0, paddingTop: insets.top, backgroundColor: WA.bg }}>
       <BrandGradient style={styles.waListHead}>
         <View style={[styles.waHeadRow, { flexDirection: rowDir }]}>
-          <View style={styles.waLogoBox}><Image source={BRAND_ICON} style={styles.waLogo} resizeMode="contain" tintColor="#FFFFFF" /></View>
+          <View style={styles.waLogoBox}><Image source={BRAND_ICON} style={styles.waLogo} resizeMode="contain" /></View>
           <View style={[styles.waHeadCopy, { alignItems: isRTL ? "flex-end" : "flex-start" }]}>
             <Text style={[styles.waBrandName, { writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("أجيال المعرفة", "Ajyal Knowledge")}</Text>
             <Text style={[styles.waBrandTag, { writingDirection: direction, textAlign: isRTL ? "right" : "left" }]}>{t("نتعلم اليوم، نصنع الغد", "Learn today, shape tomorrow")}</Text>

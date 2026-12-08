@@ -1,7 +1,7 @@
 import '@/lib/sentry';
 import React, { useEffect } from 'react';
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { Animated, AppState, Easing, Image, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
+import { Alert, Animated, AppState, Easing, Image, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -257,10 +257,16 @@ function RootLayoutNav() {
   // and booking; send incomplete students to the profile tab instead of
   // letting them hit PROFILE_INCOMPLETE errors.
   const PROFILE_GATE_PATHS = ['/profile', '/settings', '/support', '/live-session', '/reset-password'];
+  // The gates below redirect at most once per app launch (per signed-in user)
+  // and explain why. They used to re-run on every navigation, which silently
+  // bounced the user back to the profile tab each time they tapped another tab.
+  const profileGateShownRef = React.useRef(false);
+  useEffect(() => { profileGateShownRef.current = false; }, [user?.id]);
   useEffect(() => {
     if (!isAuthenticated || authLoading || profileLoading || !roleResolved) return;
     if (role !== 'student') return;
-    if (PROFILE_GATE_PATHS.some((allowed) => pathname.startsWith(allowed))) return;
+    if (profileGateShownRef.current) return;
+    if (PROFILE_GATE_PATHS.some((allowed) => pathnameRef.current.startsWith(allowed))) return;
     const client = supabase;
     const userId = user?.id;
     if (!client || !userId) return;
@@ -278,19 +284,26 @@ function RootLayoutNav() {
           String(data.phone ?? '').trim().length >= 8 &&
           String((data as { teaching_stage?: string | null }).teaching_stage ?? '').trim().length > 0,
         );
-        if (!complete) router.replace('/(tabs)/profile' as never);
+        if (complete || profileGateShownRef.current) return;
+        profileGateShownRef.current = true;
+        Alert.alert(
+          t('أكمل بياناتك', 'Complete your details'),
+          t('أضف اسمك ورقم جوالك والمرحلة الدراسية من صفحة حسابي لتتمكن من الحجز والاشتراك.', 'Add your name, phone number and school stage in your profile to book and subscribe.'),
+        );
+        router.replace('/(tabs)/profile' as never);
       });
     return () => {
       mounted = false;
     };
-  }, [isAuthenticated, authLoading, profileLoading, roleResolved, role, pathname, user?.id]);
+  }, [isAuthenticated, authLoading, profileLoading, roleResolved, role, user?.id]);
 
   // Teachers must state male/female teacher once; send them to the profile
   // tab until it is set. A query error (e.g. column not live yet) never gates.
   useEffect(() => {
     if (!isAuthenticated || authLoading || profileLoading || !roleResolved) return;
     if (role !== 'teacher') return;
-    if (PROFILE_GATE_PATHS.some((allowed) => pathname.startsWith(allowed))) return;
+    if (profileGateShownRef.current) return;
+    if (PROFILE_GATE_PATHS.some((allowed) => pathnameRef.current.startsWith(allowed))) return;
     const client = supabase;
     const userId = user?.id;
     if (!client || !userId) return;
@@ -303,12 +316,18 @@ function RootLayoutNav() {
       .then(({ data, error }) => {
         if (!mounted || error || !data) return;
         const value = (data as { gender?: string | null }).gender;
-        if (value !== 'male' && value !== 'female') router.replace('/(tabs)/profile' as never);
+        if ((value === 'male' || value === 'female') || profileGateShownRef.current) return;
+        profileGateShownRef.current = true;
+        Alert.alert(
+          t('حدد نوع المعلم', 'Choose teacher type'),
+          t('من فضلك اختر "معلم" أو "معلمة" في صفحة حسابي ثم احفظ. هذا مطلوب لاستخدام التطبيق.', 'Please choose male or female teacher in your profile and save. It is required to use the app.'),
+        );
+        router.replace('/(tabs)/profile' as never);
       });
     return () => {
       mounted = false;
     };
-  }, [isAuthenticated, authLoading, profileLoading, roleResolved, role, pathname, user?.id]);
+  }, [isAuthenticated, authLoading, profileLoading, roleResolved, role, user?.id]);
 
   // Keep this listener at the app shell level so a student is not required to
   // remain on the bookings tab while waiting for the teacher to start from the
@@ -885,6 +904,10 @@ function RootLayoutNav() {
         <Stack.Screen name="delete-account" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
         <Stack.Screen name="permissions" options={{ headerShown: false }} />
+        <Stack.Screen name="community" options={{ headerShown: false }} />
+        <Stack.Screen name="community-post" options={{ headerShown: false }} />
+        <Stack.Screen name="community-compose" options={{ headerShown: false }} />
+        <Stack.Screen name="requests" options={{ headerShown: false }} />
       </Stack>
       {overlay ? <View style={styles.overlay}>{overlay}</View> : null}
     </View>

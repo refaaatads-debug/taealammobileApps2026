@@ -83,7 +83,7 @@ function resultData<T>(result: SupabaseResult, message: string): T | null {
   return result.data as T | null;
 }
 
-async function resultRows(query: AjyalSupabaseQuery, message: string): Promise<Row[]> {
+async function resultRows(query: PromiseLike<SupabaseResult>, message: string): Promise<Row[]> {
   const data = resultData<unknown[]>(await query, message);
   return Array.isArray(data) ? data as Row[] : [];
 }
@@ -112,6 +112,16 @@ function normalizeTeachingStage(value: unknown): string {
   return normalized;
 }
 
+const TEACHER_APPROVAL_SEED_TTL_MS = 15_000;
+const teacherApprovalSeeds = new Map<string, { row: Row; at: number }>();
+
+/** One-shot: the teacher_profiles row loadAjyalProfile just read, if it is still fresh. */
+export function takeTeacherApprovalSeed(userId: string): Row | null {
+  const seed = teacherApprovalSeeds.get(userId);
+  teacherApprovalSeeds.delete(userId);
+  return seed && Date.now() - seed.at < TEACHER_APPROVAL_SEED_TTL_MS ? seed.row : null;
+}
+
 export async function loadAjyalProfile(
   client: AjyalSupabaseClient,
   authUser: {
@@ -123,6 +133,25 @@ export async function loadAjyalProfile(
     roleHint?: string | null;
   },
 ): Promise<UserProfile | null> {
+  // The teacher profile and the ban check do not depend on the first two
+  // results, so start them now instead of after them (3-4 serial round trips
+  // became one). Their errors only count when the old sequential code would
+  // have run them: they are awaited, and may throw, in the branches below.
+  const teacherQuery = Promise.resolve(
+    client.from("teacher_profiles")
+      .select("user_id,is_approved,approval_status")
+      .eq("user_id", authUser.id)
+      .maybeSingle(),
+  );
+  const warningsQuery = Promise.resolve(
+    client.from("user_warnings")
+      .select("user_id")
+      .eq("user_id", authUser.id)
+      .eq("is_banned", true)
+      .limit(1),
+  );
+  teacherQuery.catch(() => undefined);
+  warningsQuery.catch(() => undefined);
   const [profileResult, rolesResult] = await Promise.all([
     resultRow(
       client.from("profiles")
@@ -145,13 +174,7 @@ export async function loadAjyalProfile(
     .filter((role): role is Role => typeof role === "string" && platformRoles.has(role as Role));
   let teacherProfile: Row | null = null;
   if (!roles.includes("teacher") && !roles.includes("admin")) {
-    teacherProfile = await resultRow(
-      client.from("teacher_profiles")
-        .select("user_id,is_approved")
-        .eq("user_id", authUser.id)
-        .maybeSingle(),
-      "تعذر التحقق من ملف المعلم.",
-    );
+    teacherProfile = await resultRow(teacherQuery, "تعذر التحقق من ملف المعلم.");
     // The Auth metadata is only a guard against opening the student area when
     // a teacher role handoff is incomplete. Teacher approval remains required.
     if (teacherProfile || authUser.roleHint === "teacher") roles.push("teacher");
@@ -161,24 +184,15 @@ export async function loadAjyalProfile(
   if (!role) return null;
 
   if (role === "teacher" && !teacherProfile) {
-    teacherProfile = await resultRow(
-      client.from("teacher_profiles")
-        .select("user_id,is_approved")
-        .eq("user_id", authUser.id)
-        .maybeSingle(),
-      "تعذر التحقق من اعتماد المعلم.",
-    );
+    teacherProfile = await resultRow(teacherQuery, "تعذر التحقق من اعتماد المعلم.");
+  }
+  if (role === "teacher" && teacherProfile) {
+    // Hand the row to useTeacherApproval so its first check needs no round trip.
+    teacherApprovalSeeds.set(authUser.id, { row: teacherProfile, at: Date.now() });
   }
   let isBanned = false;
   if (role !== "admin") {
-    const warnings = await resultRows(
-      client.from("user_warnings")
-        .select("user_id")
-        .eq("user_id", authUser.id)
-        .eq("is_banned", true)
-        .limit(1),
-      "تعذر التحقق من حالة الحساب.",
-    );
+    const warnings = await resultRows(warningsQuery, "تعذر التحقق من حالة الحساب.");
     isBanned = warnings.length > 0;
   }
 

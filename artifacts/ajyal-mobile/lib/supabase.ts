@@ -5,21 +5,13 @@ import { createClient } from "@supabase/supabase-js";
 import { isProfileUiTestMode } from "./profileTestPolicy";
 import { createChunkedSecureStorage } from "./chunkedSecureStorage";
 import { noteNetworkSuccess } from "./networkStatus";
+import { createResilientFetch } from "./resilientFetch";
 
 // Any successful API response proves the network works; clear the offline
-// banner immediately instead of waiting for the next health probe.
-const fetchMarkingOnline: typeof fetch = async (input, init) => {
-  // Force a fresh connection per request. After a network switch the keep-alive
-  // pool can hold half-open sockets that hang forever while the realtime
-  // websocket (a fresh connection) works fine - REST inserts then time out and
-  // messages never reach the server. Same trick as the health probes.
-  const headers = new Headers(init?.headers);
-  headers.set("Cache-Control", "no-cache");
-  headers.set("Connection", "close");
-  const response = await fetch(input, { ...init, headers });
-  noteNetworkSuccess();
-  return response;
-};
+// banner immediately instead of waiting for the next health probe. Requests
+// reuse connections; a fresh connection is only forced after a failure (see
+// resilientFetch for the half-open socket reasoning).
+const fetchMarkingOnline = createResilientFetch((input: any, init?: any) => fetch(input, init), { onSuccess: noteNetworkSuccess }) as typeof fetch;
 
 export const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "https://ajyalalmaerifa.com";
 export const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
