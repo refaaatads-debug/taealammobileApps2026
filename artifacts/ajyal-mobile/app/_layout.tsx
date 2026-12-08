@@ -19,6 +19,7 @@ import { Cairo_400Regular, Cairo_500Medium, Cairo_600SemiBold, Cairo_700Bold } f
 import { loadAsync } from 'expo-font';
 import { Stack, router, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Notifications from 'expo-notifications';
 import { AjyalProvider, useAjyal } from '@/hooks/useAjyal';
 import CompleteProfileScreen from '@/components/CompleteProfileScreen';
 import TeacherCompleteProfileScreen from '@/components/TeacherCompleteProfileScreen';
@@ -43,7 +44,6 @@ import { StatusBar } from 'expo-status-bar';
 import { clearRememberedLogin } from '@/lib/rememberedLogin';
 import { shouldAutoOpenStartedSession } from '@/lib/liveSessionRoute';
 import OnboardingScreen from '@/components/OnboardingScreen';
-import PermissionsOnboarding from '@/components/PermissionsOnboarding';
 import TeacherReviewAccessScreen from '@/components/TeacherReviewAccessScreen';
 import { shouldRenderSignInForm } from '@/lib/authBootstrap';
 import PhoneAuthScreen from '@/components/PhoneAuthScreen';
@@ -111,7 +111,6 @@ const PUBLIC_PATHS = new Set([
 ]);
 if (profileUiTestMode) PUBLIC_PATHS.add('/profile-test');
 const ONBOARDING_COMPLETED_KEY = 'ajyal.onboarding.completed.v1';
-const PERMISSIONS_ONBOARDING_KEY = 'ajyal.permissions.onboarding.v1';
 const TEACHER_REVIEW_ALLOWED_PATHS = new Set([
   '/profile',
   '/(tabs)/profile',
@@ -155,8 +154,6 @@ function RootLayoutNav() {
   const [bootstrapTimedOut, setBootstrapTimedOut] = React.useState(false);
   const [onboardingResolved, setOnboardingResolved] = React.useState(false);
   const [showOnboarding, setShowOnboarding] = React.useState(false);
-  const [permissionsOnboardingResolved, setPermissionsOnboardingResolved] = React.useState(false);
-  const [showPermissionsOnboarding, setShowPermissionsOnboarding] = React.useState(false);
   const autoOpenedSessionIds = React.useRef(new Set<string>());
   useEffect(() => {
     // Remove credentials saved by older releases. Session persistence is
@@ -183,24 +180,22 @@ function RootLayoutNav() {
     };
   }, []);
 
+  // Ask for the notifications permission with the direct system prompt on app
+  // open (once per launch) instead of the old first-launch onboarding card.
+  const notificationsPromptedRef = React.useRef(false);
   useEffect(() => {
-    if (Platform.OS !== 'android') {
-      setPermissionsOnboardingResolved(true);
-      return undefined;
-    }
-    let mounted = true;
-    void AsyncStorage.getItem(PERMISSIONS_ONBOARDING_KEY)
-      .then((done) => {
-        if (!mounted) return;
-        setShowPermissionsOnboarding(done !== '1');
-        setPermissionsOnboardingResolved(true);
+    if (notificationsPromptedRef.current) return undefined;
+    if (Platform.OS !== 'android') return undefined;
+    notificationsPromptedRef.current = true;
+    void Notifications.getPermissionsAsync()
+      .then((current) => {
+        if (!current.granted && current.canAskAgain !== false) {
+          return Notifications.requestPermissionsAsync();
+        }
+        return undefined;
       })
-      .catch(() => {
-        if (mounted) setPermissionsOnboardingResolved(true);
-      });
-    return () => {
-      mounted = false;
-    };
+      .catch(() => undefined);
+    return undefined;
   }, []);
 
   useEffect(() => startQueryPersistence(), []);
@@ -830,25 +825,6 @@ function RootLayoutNav() {
       />
     );
   }
-  const canShowPermissionsOnboarding = permissionsOnboardingResolved
-    && showPermissionsOnboarding
-    && isAuthenticated
-    && !!profile
-    && roleResolved
-    && !profileLoading
-    && !isPasswordRecovery
-    && !isPublicRoute
-    && overlay === null;
-  if (canShowPermissionsOnboarding) {
-    overlay = (
-      <PermissionsOnboarding
-        onDone={() => {
-          setShowPermissionsOnboarding(false);
-          void AsyncStorage.setItem(PERMISSIONS_ONBOARDING_KEY, '1').catch(() => undefined);
-        }}
-      />
-    );
-  }
   return (
     <View style={styles.rootNavigator}>
       <Stack screenOptions={{ headerBackTitle: 'رجوع', animation: 'fade' }}>
@@ -881,6 +857,7 @@ function RootLayoutNav() {
         <Stack.Screen name="terms" options={{ headerShown: false }} />
         <Stack.Screen name="delete-account" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
+        <Stack.Screen name="permissions" options={{ headerShown: false }} />
       </Stack>
       {overlay ? <View style={styles.overlay}>{overlay}</View> : null}
     </View>

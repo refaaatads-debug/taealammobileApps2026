@@ -12,7 +12,7 @@ import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { Header, Icon, Screen } from '@/components/AjyalUI';
 
 type MenuItem = {
-  icon: 'search' | 'zap' | 'message-circle' | 'book-open' | 'users' | 'briefcase' | 'credit-card' | 'help-circle' | 'settings' | 'calendar' | 'clipboard' | 'bell' | 'user' | 'star' | 'file-text' | 'award' | 'dollar-sign' | 'phone' | 'camera' | 'inbox';
+  icon: 'search' | 'zap' | 'message-circle' | 'book-open' | 'users' | 'briefcase' | 'credit-card' | 'help-circle' | 'settings' | 'calendar' | 'clipboard' | 'bell' | 'user' | 'star' | 'file-text' | 'award' | 'dollar-sign' | 'phone' | 'camera' | 'inbox' | 'shield';
   title: string;
   body: string;
   route?: string;
@@ -26,6 +26,9 @@ const commonItems: MenuItem[] = [
 ];
 
 const notificationItems: MenuItem[] = [
+  const permissionsItems: MenuItem[] = [
+    { icon: 'shield', title: 'أذونات التطبيق', body: 'ظهور المكالمات على الشاشة والبطارية بلا قيود', route: '/permissions', tone: 'navy' },
+  ];
   { icon: 'bell', title: 'الإشعارات', body: 'كل إشعاراتك مرتبة حسب النوع', route: '/notifications', tone: 'gold' },
 ];
 
@@ -175,6 +178,8 @@ export default function MoreScreen() {
       ) : null}
 
       <ToolSection title={t('الإشعارات', 'Notifications')} subtitle={t('تابع المستجدات مرتبة حسب نوعها', 'Stay up to date with organized notifications')} icon="bell" items={notificationItems} onPress={openItem} />
+
+      <ToolSection title={t('الأذونات', 'Permissions')} subtitle={t('المكالمات على الشاشة والبطارية', 'Calls on screen and battery')} icon="shield" items={permissionsItems} onPress={openItem} />
 
       <ToolSection title={t('الحساب والمنصة', 'Account & platform')} subtitle={t('إدارة حسابك ومتابعة كل جديد', 'Manage your account and stay up to date')} icon="settings" items={commonItems} onPress={openItem} />
 

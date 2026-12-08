@@ -452,9 +452,9 @@ async function configureCallNotifications(notifications: NotificationsModule): P
       canAskAgain: false,
     };
   }
-  const permission = currentPermission.granted
-    ? currentPermission
-    : await notifications.requestPermissionsAsync();
+  // The startup notification prompt is owned by app/_layout.tsx; here we only
+  // read the current status so a second dialog never fires in the same launch.
+  const permission = currentPermission;
   recordPushDebug('notification_permission', { granted: permission.granted, status: permission.status });
   console.info('[push] notification_permission', {
     platform: Platform.OS,
