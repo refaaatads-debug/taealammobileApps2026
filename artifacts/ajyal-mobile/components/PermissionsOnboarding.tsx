@@ -66,7 +66,7 @@ export default function PermissionsOnboarding({ onDone, includeNotifications = t
   }> = [
     ...(includeNotifications ? [{
       key: 'notifications',
-      icon: 'bell',
+      icon: 'bell' as keyof typeof Feather.glyphMap,
       title: t('الإشعارات', 'Notifications'),
       body: t('لتصلك رسائل المعلمين وتنبيهات الحجوزات والمكالمات.', 'To receive messages, booking alerts and calls.'),
       action: notificationsGranted ? t('مفعّلة', 'Enabled') : notificationsBlocked ? t('فتح الإعدادات', 'Open settings') : t('تفعيل الإشعارات', 'Enable notifications'),

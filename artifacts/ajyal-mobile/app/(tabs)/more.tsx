@@ -26,10 +26,11 @@ const commonItems: MenuItem[] = [
 ];
 
 const notificationItems: MenuItem[] = [
-  const permissionsItems: MenuItem[] = [
-    { icon: 'shield', title: 'أذونات التطبيق', body: 'ظهور المكالمات على الشاشة والبطارية بلا قيود', route: '/permissions', tone: 'navy' },
-  ];
   { icon: 'bell', title: 'الإشعارات', body: 'كل إشعاراتك مرتبة حسب النوع', route: '/notifications', tone: 'gold' },
+];
+
+const permissionsItems: MenuItem[] = [
+  { icon: 'shield', title: 'أذونات التطبيق', body: 'ظهور المكالمات على الشاشة والبطارية بلا قيود', route: '/permissions', tone: 'navy' },
 ];
 
 const studentItems: MenuItem[] = [
