@@ -141,7 +141,9 @@ export function IncomingCallOverlay() {
 
   const displayName = isCaller ? (call.calleeName || 'الطالب') : call.callerName;
   const statusText = isRinging
-    ? isCaller ? 'جارٍ الاتصال…' : call.callerRole ? `مكالمة واردة من ${call.callerRole}` : 'مكالمة واردة'
+    ? isCaller
+      ? (call.calleeName ? `جارٍ الاتصال بـ ${call.calleeName}` : 'جارٍ الاتصال…')
+      : 'يتصل بك'
     : isActive
       ? callConnectionState === 'connected' ? 'المكالمة جارية' : 'جارٍ إنشاء الاتصال الصوتي…'
       : call.status === 'busy'

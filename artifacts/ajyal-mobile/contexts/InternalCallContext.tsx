@@ -38,6 +38,10 @@ export const MESSAGE_NOTIFICATION_CHANNEL = 'message-notifications-v2';
 export const SESSION_NOTIFICATION_CHANNEL = 'session-notifications-v2';
 export const APPROVAL_NOTIFICATION_CHANNEL = 'approval-notifications-v2';
 const INCOMING_CALL_SOUND = require('@/assets/audio/incoming_call.wav');
+// Plain waiting tone the caller hears while the other side rings.
+const RINGBACK_SOUND = require('@/assets/audio/ringback.wav');
+const RING_DUCKED_VOLUME = 0.15;
+const RING_DUCK_MAX_MS = 8000;
 const APP_NOTIFICATION_SOUND = require('@/assets/audio/message_notification.wav');
 export const INCOMING_CALL_CHANNEL = 'incoming-call-v2';
 const isExpoGo = Platform.OS !== 'web' && Constants.appOwnership === 'expo';
@@ -630,6 +634,7 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
   const handledNativeActions = useRef(new Set<string>());
   const pushRegistrationQueue = useRef<Promise<void>>(Promise.resolve());
   const incomingCallPlayer = useAudioPlayer(INCOMING_CALL_SOUND);
+  const ringbackPlayer = useAudioPlayer(RINGBACK_SOUND);
   const appNotificationPlayer = useAudioPlayer(APP_NOTIFICATION_SOUND);
   const [foregroundNotification, setForegroundNotification] = useState<{
     id: string;
@@ -689,6 +694,8 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
     if (!ringingCall) {
       incomingCallPlayer.pause();
       void incomingCallPlayer.seekTo(0).catch(() => undefined);
+      ringbackPlayer.pause();
+      void ringbackPlayer.seekTo(0).catch(() => undefined);
       if (announcedCallIdRef.current) {
         Speech.stop().catch(() => undefined);
         announcedCallIdRef.current = null;
@@ -700,30 +707,52 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       return;
     }
 
-    incomingCallPlayer.loop = true;
-    incomingCallPlayer.volume = 1;
+    // The callee hears the incoming-call ringtone; the caller hears a plain
+    // ringback tone instead of that ringtone.
+    const isCaller = Boolean(user?.id && ringingCall.callerId === user.id);
+    const tonePlayer = isCaller ? ringbackPlayer : incomingCallPlayer;
+    const otherPlayer = isCaller ? incomingCallPlayer : ringbackPlayer;
+    otherPlayer.pause();
+    tonePlayer.loop = true;
+    tonePlayer.volume = 1;
     void setAudioModeAsync({
       playsInSilentMode: true,
       interruptionMode: 'doNotMix',
       shouldPlayInBackground: false,
     }).catch(() => undefined);
-    incomingCallPlayer.play();
+    tonePlayer.play();
 
-    if (announcedCallIdRef.current !== ringingCall.id) {
+    // Speak the other party's real name: the callee hears "<caller> يتصل بك",
+    // the caller hears "جارٍ الاتصال بـ <callee>". Wait until that name is
+    // known instead of reading the caller's own email or a placeholder.
+    // The tone is turned down while the sentence plays so the words are clear.
+    const spokenName = isCaller ? ringingCall.calleeName : ringingCall.callerName;
+    let duckTimer: ReturnType<typeof setTimeout> | null = null;
+    const restoreTone = () => {
+      if (duckTimer) { clearTimeout(duckTimer); duckTimer = null; }
+      tonePlayer.volume = 1;
+    };
+    if (spokenName && announcedCallIdRef.current !== ringingCall.id) {
       announcedCallIdRef.current = ringingCall.id;
       Speech.stop().catch(() => undefined);
-      Speech.speak(`${ringingCall.callerName} يتصل بك الآن`, {
+      tonePlayer.volume = RING_DUCKED_VOLUME;
+      duckTimer = setTimeout(restoreTone, RING_DUCK_MAX_MS);
+      Speech.speak(isCaller ? `جارٍ الاتصال بـ ${spokenName}` : `${spokenName} يتصل بك`, {
         language: 'ar-SA',
         rate: 0.88,
         pitch: 1,
         volume: 1,
+        onDone: restoreTone,
+        onStopped: restoreTone,
+        onError: restoreTone,
       });
     }
 
     return () => {
-      incomingCallPlayer.pause();
+      if (duckTimer) clearTimeout(duckTimer);
+      tonePlayer.pause();
     };
-  }, [call?.callerName, call?.id, call?.status, incomingCallPlayer]);
+  }, [call?.callerId, call?.callerName, call?.calleeName, call?.id, call?.status, incomingCallPlayer, ringbackPlayer, user?.id]);
 
   const applyCallPayload = useCallback((data: Record<string, unknown>, status?: CallStatus) => {
     const incomingCall = parseCallPayload(data);
@@ -1028,18 +1057,38 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
       const parsed = remoteIncomingCall(row, userId);
       if (!parsed || !mounted) return;
       let nextCall = parsed.call;
-      if (nextCall.callerId) {
-        const profileResult = await client
-          .from('public_profiles')
-          .select('full_name')
-          .eq('user_id', nextCall.callerId)
-          .maybeSingle();
-        const profile = profileResult.data as { full_name?: unknown } | null;
-        const callerName = asString(profile?.full_name);
+      // Realtime echoes carry no display names. Keep the names the screen
+      // already resolved for this same call so they never fall back to a
+      // placeholder mid-ring.
+      const known = callRef.current?.id === nextCall.id ? callRef.current : null;
+      const lookupName = async (id: string): Promise<string | undefined> => {
+        try {
+          const profileResult = await client
+            .from('public_profiles')
+            .select('full_name')
+            .eq('user_id', id)
+            .maybeSingle();
+          return asString((profileResult.data as { full_name?: unknown } | null)?.full_name);
+        } catch {
+          return undefined;
+        }
+      };
+      if (known?.calleeName && !nextCall.calleeName) nextCall = { ...nextCall, calleeName: known.calleeName };
+      if (nextCall.callerId && nextCall.callerId !== userId) {
+        // I am the callee: resolve the caller's real name.
+        const callerName = await lookupName(nextCall.callerId);
         if (callerName) nextCall = { ...nextCall, callerName };
+        else if (known?.callerName) nextCall = { ...nextCall, callerName: known.callerName };
+      } else if (nextCall.calleeId && !nextCall.calleeName) {
+        // I am the caller and the screen has no callee name yet.
+        const calleeName = await lookupName(nextCall.calleeId);
+        if (calleeName) nextCall = { ...nextCall, calleeName };
       }
       if (!mounted) return;
       const currentCall = callRef.current;
+      if (currentCall && currentCall.id === nextCall.id && currentCall.calleeName && !nextCall.calleeName) {
+        nextCall = { ...nextCall, calleeName: currentCall.calleeName };
+      }
       if (
         currentCall
         && currentCall.id !== nextCall.id
