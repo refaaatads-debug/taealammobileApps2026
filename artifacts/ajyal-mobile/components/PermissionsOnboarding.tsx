@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
 import { useColors } from '@/hooks/useColors';
 
-type Props = { onDone?: () => void; includeNotifications?: boolean };
+type Props = { onDone: () => void };
 
 async function openSystemSetting(action: string): Promise<void> {
   try {
@@ -16,7 +16,7 @@ async function openSystemSetting(action: string): Promise<void> {
   }
 }
 
-export default function PermissionsOnboarding({ onDone, includeNotifications = true }: Props) {
+export default function PermissionsOnboarding({ onDone }: Props) {
   const colors = useColors();
   const { t, direction } = useAppPreferences();
   const insets = useSafeAreaInsets();
@@ -64,7 +64,7 @@ export default function PermissionsOnboarding({ onDone, includeNotifications = t
     done?: boolean;
     onPress: () => void;
   }> = [
-    ...(includeNotifications ? [{
+    {
       key: 'notifications',
       icon: 'bell',
       title: t('الإشعارات', 'Notifications'),
@@ -72,7 +72,7 @@ export default function PermissionsOnboarding({ onDone, includeNotifications = t
       action: notificationsGranted ? t('مفعّلة', 'Enabled') : notificationsBlocked ? t('فتح الإعدادات', 'Open settings') : t('تفعيل الإشعارات', 'Enable notifications'),
       done: notificationsGranted,
       onPress: () => void askNotifications(),
-    }] : []),
+    },
     {
       key: 'calls',
       icon: 'phone-incoming',
@@ -123,11 +123,9 @@ export default function PermissionsOnboarding({ onDone, includeNotifications = t
           </View>
         ))}
       </ScrollView>
-      {onDone ? (
-        <Pressable accessibilityRole="button" onPress={onDone} style={[styles.skip, { borderColor: colors.border }]}>
-          <Text style={[styles.skipText, { color: colors.foreground }]}>{t('متابعة', 'Continue')}</Text>
-        </Pressable>
-      ) : null}
+      <Pressable accessibilityRole="button" onPress={onDone} style={[styles.skip, { borderColor: colors.border }]}>
+        <Text style={[styles.skipText, { color: colors.foreground }]}>{t('متابعة', 'Continue')}</Text>
+      </Pressable>
     </View>
   );
 }
