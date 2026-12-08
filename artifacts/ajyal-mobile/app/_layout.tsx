@@ -825,6 +825,33 @@ function RootLayoutNav() {
       />
     );
   }
+  // The profile-completion and teacher-approval hooks only flip to their
+  // loading states in an effect AFTER their inputs arrive, so without this
+  // override the home screen flashes uncovered between the bootstrap loader
+  // and those loaders (the startup flicker). Keep the boot screen up
+  // continuously until every startup check resolves.
+  const startupChecksPending = !isPasswordRecovery && (
+    (bootstrapLoading && !bootstrapTimedOut)
+    || Boolean(isAuthenticated && profile && roleResolved
+        && (role === 'student' || role === 'teacher') && !profile.isBanned
+        && (completion.status === 'idle' || completion.status === 'checking'))
+    || Boolean(isAuthenticated && profile && roleResolved && role === 'teacher' && !profile.isBanned
+        && completion.status !== 'incomplete'
+        && (teacherApproval.status === 'loading' || teacherApproval.status === 'not-teacher'))
+  );
+  if (startupChecksPending) {
+    overlay = (
+      <View style={[styles.loadingScreen, { backgroundColor: colors.background }]}>
+        <View style={styles.bootCluster}>
+          <Image source={BRAND_STAR} style={styles.bootStar} resizeMode="contain" />
+          <Text style={[styles.bootTitle, { color: colors.primary }]}>{t('جاري تحميل بياناتك', 'Loading your data')}</Text>
+          <Text style={[styles.bootTagline, { color: colors.mutedForeground }]}>{t('رحلة تعليمية ممتعة', 'A joyful learning journey')}</Text>
+          <BootProgressBar />
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.rootNavigator}>
       <Stack screenOptions={{ headerBackTitle: 'رجوع', animation: 'fade' }}>
@@ -859,33 +886,6 @@ function RootLayoutNav() {
         <Stack.Screen name="settings" options={{ headerShown: false }} />
         <Stack.Screen name="permissions" options={{ headerShown: false }} />
       </Stack>
-  // The profile-completion and teacher-approval hooks only flip to their
-  // loading states in an effect AFTER their inputs arrive, so without this
-  // override the home screen flashes uncovered between the bootstrap loader
-  // and those loaders (the startup flicker). Keep the boot screen up
-  // continuously until every startup check resolves.
-  const startupChecksPending = !isPasswordRecovery && (
-    (bootstrapLoading && !bootstrapTimedOut)
-    || Boolean(isAuthenticated && profile && roleResolved
-        && (role === 'student' || role === 'teacher') && !profile.isBanned
-        && (completion.status === 'idle' || completion.status === 'checking'))
-    || Boolean(isAuthenticated && profile && roleResolved && role === 'teacher' && !profile.isBanned
-        && completion.status !== 'incomplete'
-        && (teacherApproval.status === 'loading' || teacherApproval.status === 'not-teacher'))
-  );
-  if (startupChecksPending) {
-    overlay = (
-      <View style={[styles.loadingScreen, { backgroundColor: colors.background }]}>
-        <View style={styles.bootCluster}>
-          <Image source={BRAND_STAR} style={styles.bootStar} resizeMode="contain" />
-          <Text style={[styles.bootTitle, { color: colors.primary }]}>{t('جاري تحميل بياناتك', 'Loading your data')}</Text>
-          <Text style={[styles.bootTagline, { color: colors.mutedForeground }]}>{t('رحلة تعليمية ممتعة', 'A joyful learning journey')}</Text>
-          <BootProgressBar />
-        </View>
-      </View>
-    );
-  }
-
       {overlay ? <View style={styles.overlay}>{overlay}</View> : null}
     </View>
   );
