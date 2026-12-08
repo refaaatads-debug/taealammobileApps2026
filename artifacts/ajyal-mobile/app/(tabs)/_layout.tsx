@@ -77,8 +77,8 @@ function AjyalTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
         },
       ]}
     >
-      {isIOS ? <BlurView intensity={100} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} /> : null}
-      <View style={[styles.tabRow, { flexDirection: direction === 'rtl' ? 'row-reverse' : 'row' }]}>
+      {isIOS ? <BlurView pointerEvents="none" intensity={100} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} /> : null}
+      <View style={[styles.tabRow, { flexDirection: direction === 'rtl' ? 'row-reverse' : 'row', zIndex: 1 }]}>
         {routes.map(({ tab, route }) => {
           const focused = state.index === state.routes.findIndex((item) => item.key === route.key);
           const color = focused ? colors.teal : colors.mutedForeground;
