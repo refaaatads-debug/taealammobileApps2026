@@ -742,7 +742,12 @@ function RootLayoutNav() {
     if (completion.status === 'checking') {
       overlay = (
         <View style={[styles.loadingScreen, { backgroundColor: colors.background }]}>
-          <View style={[styles.loadingLogo, { backgroundColor: colors.primary }]}><Image source={BRAND_ICON} style={styles.logoImage} /></View>
+          <View style={styles.bootCluster}>
+            <Image source={BRAND_STAR} style={styles.bootStar} resizeMode="contain" />
+            <Text style={[styles.bootTitle, { color: colors.primary }]}>{t('جاري تحميل بياناتك', 'Loading your data')}</Text>
+            <Text style={[styles.bootTagline, { color: colors.mutedForeground }]}>{t('رحلة تعليمية ممتعة', 'A joyful learning journey')}</Text>
+            <BootProgressBar />
+          </View>
         </View>
       );
     } else if (completion.status === 'incomplete' && completion.initial) {
@@ -785,7 +790,12 @@ function RootLayoutNav() {
       if (teacherApproval.status === 'loading') {
         overlay = (
           <View style={[styles.loadingScreen, { backgroundColor: colors.background }]}>
-            <View style={[styles.loadingLogo, { backgroundColor: colors.primary }]}><Image source={BRAND_ICON} style={styles.logoImage} /></View>
+            <View style={styles.bootCluster}>
+              <Image source={BRAND_STAR} style={styles.bootStar} resizeMode="contain" />
+              <Text style={[styles.bootTitle, { color: colors.primary }]}>{t('جاري تحميل بياناتك', 'Loading your data')}</Text>
+              <Text style={[styles.bootTagline, { color: colors.mutedForeground }]}>{t('رحلة تعليمية ممتعة', 'A joyful learning journey')}</Text>
+              <BootProgressBar />
+            </View>
           </View>
         );
       } else if (teacherApproval.status === 'pending' || teacherApproval.status === 'rejected') {

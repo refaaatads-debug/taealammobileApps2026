@@ -1263,7 +1263,13 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
         void dismissCallNotifications(callId);
         return;
       }
-      setCall(current);
+      if (action === 'accept' && current.status === 'ringing') {
+        // Native accept: go straight to the connecting/active UI so the in-app
+        // ringing screen never flashes while respond_internal_call is in flight.
+        setCall({ ...current, status: 'active', transportProvider: current.transportProvider ?? 'agora' });
+      } else {
+        setCall(current);
+      }
       if (action === 'accept') {
         const transportProvider = current.status === 'ringing'
           ? await respondToCall(current, true)
