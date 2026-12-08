@@ -641,7 +641,10 @@ function DashboardToolsMosaic({
 export const styles = StyleSheet.create({
   screen: { flex: 1 },
   revealFill: { flex: 1 },
-  scrollContent: { paddingHorizontal: 18 },
+  // flexGrow so a short page still fills the viewport: without it the
+  // ScrollView's own background (near-black in dark mode) shows below the
+  // content container, e.g. a black region under a single conversation.
+  scrollContent: { flexGrow: 1, paddingHorizontal: 18 },
   headerShell: { marginBottom: 14 },
   brandBar: { minHeight: 50, borderRadius: 19, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 7, alignItems: 'center', gap: 9, marginBottom: 10, shadowColor: '#173E8C', shadowOpacity: 0.04, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
   brandCopy: { flex: 1 },

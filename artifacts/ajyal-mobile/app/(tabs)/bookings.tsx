@@ -10,7 +10,7 @@ import type { BookingRequest } from '@workspace/api-client-react';
 import type { Session } from '@/constants/localData';
 import { supabase } from '@/lib/supabase';
 import { useAppPreferences } from '@/contexts/AppPreferencesContext';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRealtimeReconnect } from '@/lib/useRealtimeReconnect';
 import { canConfirmInPersonAttendance, canRevealInPersonAttendanceCode, canStudentCancelInPersonRequest, inPersonAttendanceAction } from '@/lib/inPersonScheduling';
 import { getInPersonBookingIds } from '@/lib/inPersonBookingDetails';
@@ -68,8 +68,8 @@ export default function BookingsScreen() {
   const [studentRequestSection, setStudentRequestSection] = useState<StudentRequestSection>('pending');
   const requestView = role === 'teacher' ? 'incoming' : 'mine';
   const sessionView = 'upcoming';
-  const sessionsQuery = useListMySessions({ view: sessionView }, { query: { enabled: roleResolved, queryKey: getListMySessionsQueryKey({ view: sessionView }), staleTime: 15_000, refetchOnMount: 'always', refetchInterval: roleResolved && isFocused ? 45_000 : false, refetchOnWindowFocus: true, refetchOnReconnect: true } });
-  const historyQuery = useListMySessions({ view: 'past' }, { query: { enabled: roleResolved, queryKey: getListMySessionsQueryKey({ view: 'past' }), staleTime: 15_000, refetchOnMount: 'always', refetchInterval: roleResolved && isFocused ? 45_000 : false, refetchOnWindowFocus: true, refetchOnReconnect: true } });
+  const sessionsQuery = useListMySessions({ view: sessionView }, { query: { enabled: roleResolved, queryKey: getListMySessionsQueryKey({ view: sessionView }), staleTime: 15_000, refetchOnMount: 'always', refetchInterval: roleResolved && isFocused ? 45_000 : false, refetchOnWindowFocus: true, refetchOnReconnect: true, placeholderData: keepPreviousData } });
+  const historyQuery = useListMySessions({ view: 'past' }, { query: { enabled: roleResolved, queryKey: getListMySessionsQueryKey({ view: 'past' }), staleTime: 15_000, refetchOnMount: 'always', refetchInterval: roleResolved && isFocused ? 45_000 : false, refetchOnWindowFocus: true, refetchOnReconnect: true, placeholderData: keepPreviousData } });
   const rawScheduleSessions = useMemo(
     () => [...new Map([...(sessionsQuery.data ?? []), ...(historyQuery.data ?? [])].map((session) => [session.id, session])).values()],
     [historyQuery.data, sessionsQuery.data],
@@ -98,6 +98,7 @@ export default function BookingsScreen() {
         refetchInterval: roleResolved && isFocused ? (role === 'teacher' ? 15_000 : 30_000) : false,
         refetchOnWindowFocus: true,
         refetchOnReconnect: true,
+        placeholderData: keepPreviousData,
       },
     },
   );
@@ -739,7 +740,7 @@ export default function BookingsScreen() {
           ) : null}
           <View style={[styles.heroOrbSmall, { backgroundColor: colors.teal }]} />
         </View>
-        {sessionsQuery.isLoading || historyQuery.isLoading || requestQuery.isLoading ? <LoadingBlock /> : null}
+        {sessionsQuery.isLoading || requestQuery.isLoading || (isHistoryView && historyQuery.isLoading) ? <LoadingBlock /> : null}
           {role === 'teacher' ? teacherUpcomingSection : <>{studentAvailableSection}{studentRequestSections}</>}
         {!sessionsQuery.isLoading && !historyQuery.isLoading ? (
           <BookingsSchedule
