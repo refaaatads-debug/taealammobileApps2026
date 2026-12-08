@@ -404,7 +404,7 @@ async function uploadToChat(asset: UploadAsset, bookingId: string) {
     const response = await withTimeout(fetch(asset.uri), CHAT_FILE_READ_TIMEOUT_MS, "Reading the attachment timed out");
     // Native Supabase uploads are more reliable with an ArrayBuffer than a
     // Blob returned by the Expo file picker or recorder.
-    body = await withTimeout(
+    body = await withTimeout<Blob | ArrayBuffer>(
       Platform.OS === "web" ? response.blob() : response.arrayBuffer(),
       CHAT_FILE_READ_TIMEOUT_MS,
       "Reading the attachment timed out",

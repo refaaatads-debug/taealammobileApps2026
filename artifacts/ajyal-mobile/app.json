@@ -62,6 +62,7 @@
       "expo-router",
       "./plugins/withIncomingCallNative",
       "./plugins/withAjyalNativeCalls",
+      "./plugins/withAndroidManifestCleanup",
       "./plugins/withGoogleMapsKeys",
       [
         "expo-location",

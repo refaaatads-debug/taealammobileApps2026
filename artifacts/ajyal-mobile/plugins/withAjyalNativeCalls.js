@@ -129,7 +129,7 @@ function patchAppDelegateSource(source) {
     didUpdate pushCredentials: PKPushCredentials,
     for type: PKPushType
   ) {
-    RNVoipPushNotificationManager.didUpdatePushCredentials(pushCredentials, forType: type.rawValue)
+    RNVoipPushNotificationManager.didUpdate(pushCredentials, forType: type.rawValue)
   }
 
   func pushRegistry(
@@ -139,15 +139,16 @@ function patchAppDelegateSource(source) {
     completion: @escaping () -> Void
   ) {
     let data = payload.dictionaryPayload
-    RNVoipPushNotificationManager.didReceiveIncomingPush(withPayload: payload, forType: type.rawValue)
-    guard
-      data["type"] as? String == "incoming_call",
-      let uuid = data["uuid"] as? String,
-      let handle = data["handle"] as? String
-    else {
-      completion()
-      return
-    }
+    RNVoipPushNotificationManager.didReceiveIncomingPush(with: payload, forType: type.rawValue)
+    // iOS requires every VoIP push to be reported to CallKit, otherwise it can
+    // stop delivering VoIP pushes to the app or terminate it. A push that is not
+    // a well-formed incoming_call is reported and ended right away.
+    let isValidCall =
+      data["type"] as? String == "incoming_call"
+      && data["uuid"] is String
+      && data["handle"] is String
+    let uuid = data["uuid"] as? String ?? UUID().uuidString
+    let handle = data["handle"] as? String ?? "unknown"
     RNCallKeep.reportNewIncomingCall(
       uuid,
       handle: handle,
@@ -161,6 +162,9 @@ function patchAppDelegateSource(source) {
       fromPushKit: true,
       payload: data,
       withCompletionHandler: {
+        if !isValidCall {
+          RNCallKeep.endCall(withUUID: uuid, reason: 1)
+        }
         completion()
       }
     )

@@ -45,8 +45,19 @@ test("AppDelegate patch adds PushKit without module imports of the Objective-C p
   assert.match(patched, /class AppDelegate: ExpoAppDelegate, PKPushRegistryDelegate/);
   assert.match(patched, /RNCallKeep\.setup\(\[/);
   assert.match(patched, /registry\.desiredPushTypes = \[\.voIP\]/);
-  assert.match(patched, /RNVoipPushNotificationManager\.didUpdatePushCredentials/);
+  assert.match(patched, /RNVoipPushNotificationManager\.didUpdate\(pushCredentials, forType: type\.rawValue\)/);
   assert.match(patched, /RNCallKeep\.reportNewIncomingCall\(/);
+  // Swift names imported from the pods' Objective-C selectors (verified against the pod headers).
+  assert.match(patched, /RNVoipPushNotificationManager\.didReceiveIncomingPush\(with: payload, forType: type\.rawValue\)/);
+  assert.doesNotMatch(patched, /didUpdatePushCredentials|didReceiveIncomingPush\(withPayload/);
+});
+
+test("every VoIP push is reported to CallKit, malformed ones are ended right away", () => {
+  const patched = patchAppDelegateSource(appDelegateFixture);
+  assert.match(patched, /let isValidCall =/);
+  assert.match(patched, /RNCallKeep\.endCall\(withUUID: uuid, reason: 1\)/);
+  assert.match(patched, /UUID\(\)\.uuidString/);
+  assert.doesNotMatch(patched, /guard\s+data\["type"\]/);
 });
 
 test("AppDelegate patch is idempotent", () => {
