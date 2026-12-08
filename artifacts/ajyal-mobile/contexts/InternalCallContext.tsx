@@ -781,8 +781,12 @@ export function InternalCallProvider({ children }: { children: React.ReactNode }
   }, [user?.id]);
 
   const notifyCallEnded = useCallback(async (currentCall: IncomingCall | null): Promise<void> => {
-    const recipientId = currentCall?.calleeId ?? currentCall?.callerId;
-    if (!currentCall || !recipientId || recipientId === user?.id) return;
+    if (!currentCall) return;
+    // Notify the OTHER party. On a callee decline/hangup the old code picked
+    // calleeId - the local user - and the self-guard dropped the call_ended
+    // push, so the caller kept ringing until the 60s timeout.
+    const recipientId = currentCall.calleeId === user?.id ? currentCall.callerId : currentCall.calleeId;
+    if (!recipientId || recipientId === user?.id) return;
     await sendCallEndedNotification(currentCall.id, { recipientId });
   }, [user?.id]);
 
