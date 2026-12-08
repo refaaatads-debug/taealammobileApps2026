@@ -17,7 +17,8 @@
         "ITSAppUsesNonExemptEncryption": false
       },
       "bitcode": false,
-      "usesAppleSignIn": true
+      "usesAppleSignIn": true,
+      "appleTeamId": "VFC99X955C"
     },
     "android": {
       "package": "com.ajyalalmaerifa.app",
