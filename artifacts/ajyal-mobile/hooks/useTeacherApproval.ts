@@ -1,5 +1,6 @@
 import React from 'react';
 import { supabase } from '@/lib/supabase';
+import { takeTeacherApprovalSeed } from '@/lib/ajyalDirectData';
 
 export type TeacherApprovalStatus = 'loading' | 'approved' | 'pending' | 'rejected' | 'not-teacher';
 
@@ -25,15 +26,25 @@ export function useTeacherApproval(
     }
     let alive = true;
     let timer: ReturnType<typeof setInterval> | null = null;
+    // The profile load just read this row; use it once for the first check.
+    let seed = takeTeacherApprovalSeed(userId);
     const check = async () => {
       try {
-        const { data, error } = await supabase!
-          .from('teacher_profiles')
-          .select('is_approved, approval_status')
-          .eq('user_id', userId)
-          .maybeSingle();
+        let data: unknown;
+        if (seed) {
+          data = seed;
+          seed = null;
+        } else {
+          const result = await supabase!
+            .from('teacher_profiles')
+            .select('is_approved, approval_status')
+            .eq('user_id', userId)
+            .maybeSingle();
+          if (!alive) return;
+          if (result.error) return; // transient failure: keep the last known state
+          data = result.data;
+        }
         if (!alive) return;
-        if (error) return; // transient failure: keep the last known state
         if (!data) { setStatus('pending'); return; }
         const row = data as { is_approved?: boolean | null; approval_status?: string | null };
         setStatus(row.is_approved ? 'approved' : row.approval_status === 'rejected' ? 'rejected' : 'pending');

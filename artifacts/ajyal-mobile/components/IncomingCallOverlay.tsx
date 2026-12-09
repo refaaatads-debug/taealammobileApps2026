@@ -141,7 +141,9 @@ export function IncomingCallOverlay() {
 
   const displayName = isCaller ? (call.calleeName || 'الطالب') : call.callerName;
   const statusText = isRinging
-    ? isCaller ? 'جارٍ الاتصال…' : call.callerRole ? `مكالمة واردة من ${call.callerRole}` : 'مكالمة واردة'
+    ? isCaller
+      ? (call.calleeName ? `جارٍ الاتصال بـ ${call.calleeName}` : 'جارٍ الاتصال…')
+      : 'يتصل بك'
     : isActive
       ? callConnectionState === 'connected' ? 'المكالمة جارية' : 'جارٍ إنشاء الاتصال الصوتي…'
       : call.status === 'busy'
@@ -178,7 +180,7 @@ export function IncomingCallOverlay() {
           <View style={styles.logoWrap}>
             <PulseRing active={ringing} delay={0} />
             <PulseRing active={ringing} delay={1200} />
-            <Image source={BRAND_ICON} style={styles.logo} resizeMode="contain" tintColor="#FFFFFF" accessibilityLabel="أجيال المعرفة" />
+            <Image source={BRAND_ICON} style={styles.logo} resizeMode="contain" accessibilityLabel="أجيال المعرفة" />
           </View>
           <Text style={styles.name} numberOfLines={1} testID="call-name">{displayName}</Text>
           {(isRinging || isActive) ? (
@@ -250,7 +252,7 @@ const styles = StyleSheet.create({
   header: { alignItems: 'center', paddingHorizontal: 24 },
   logoWrap: { width: 104, height: 104, alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute', width: 104, height: 104, borderRadius: 52, borderWidth: 2, borderColor: '#FFFFFF', backgroundColor: 'rgba(255,255,255,0.08)' },
-  logo: { width: 104, height: 104 },
+  logo: { width: 104, height: 104, borderRadius: 26 },
   name: { marginTop: 44, color: '#FFFFFF', fontSize: 32, lineHeight: 40, fontFamily: 'Inter_700Bold', textAlign: 'center', writingDirection: 'rtl', maxWidth: 320 },
   timer: { marginTop: 8, color: 'rgba(255,255,255,0.88)', fontSize: 20, lineHeight: 26, fontFamily: 'Inter_500Medium', textAlign: 'center', writingDirection: 'ltr' },
   middle: { flex: 1, alignItems: 'center', paddingTop: 28, paddingHorizontal: 28 },

@@ -18,6 +18,9 @@ const UNREAD_BOOKING_ID_BATCH_SIZE = 30;
 
 type BrandIconName = keyof typeof MaterialCommunityIcons.glyphMap;
 
+// Open on Home. Without this the first declared tab (profile) is the default route.
+export const unstable_settings = { initialRouteName: 'index' };
+
 export default function TabLayout() {
   const { t } = useAppPreferences();
   return (

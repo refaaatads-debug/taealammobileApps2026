@@ -118,6 +118,26 @@ function ensureMessagingService(application) {
   application.service = services;
 }
 
+// Android 11+ package visibility: binding to a TTS engine requires declaring
+// its intent in <queries>, otherwise TextToSpeech initialization always fails.
+function ensureTtsQueries(manifest) {
+  const queries = manifest.queries ?? [];
+  let entry = queries.find((item) => Array.isArray(item.intent));
+  if (!entry) {
+    entry = { intent: [] };
+    queries.push(entry);
+  }
+  const hasTts = entry.intent.some(
+    (intent) => (intent.action ?? []).some(
+      (action) => action.$?.["android:name"] === "android.intent.action.TTS_SERVICE",
+    ),
+  );
+  if (!hasTts) {
+    entry.intent.push({ action: [{ $: { "android:name": "android.intent.action.TTS_SERVICE" } }] });
+  }
+  manifest.queries = queries;
+}
+
 function withIncomingCallManifest(config) {
   return withAndroidManifest(config, (modConfig) => {
     const manifest = modConfig.modResults.manifest;
@@ -126,6 +146,7 @@ function withIncomingCallManifest(config) {
     manifest.$ = manifestAttributes;
     ensurePermission(manifest, "android.permission.POST_NOTIFICATIONS");
     ensurePermission(manifest, "android.permission.USE_FULL_SCREEN_INTENT");
+    ensureTtsQueries(manifest);
     const application = manifest.application?.[0];
     if (!application) {
       throw new Error("withIncomingCallNative requires an Android application entry");
